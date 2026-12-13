@@ -1,0 +1,22 @@
+{
+  "name": "lifeos-watch",
+  "version": "1.0.0",
+  "description": "Zepp OS mini app (Amazfit Bip 6) for quick Time Log and Pera logging",
+  "scripts": {
+    "build": "zeus build",
+    "dev": "zeus dev",
+    "preview": "zeus preview",
+    "icon": "node scripts/make-icon.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "@zeppos/device-types": "^4.0.0",
+    "@zeppos/zeus-cli": "^1.10.3"
+  },
+  "dependencies": {
+    "@zeppos/zml": "^0.0.50"
+  },
+  "private": true
+}
