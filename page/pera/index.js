@@ -2,7 +2,7 @@ import { BasePage } from '@zeppos/zml/base-page'
 import { text_style } from '@zos/ui'
 import { back } from '@zos/router'
 import { setPageBrightTime, resetPageBrightTime } from '@zos/display'
-import { group, text, button, setText, errorText, C, W, PAD } from '../../shared/ui'
+import { group, text, button, setText, errorText, C, W, PAD, fullScreen, short } from '../../shared/ui'
 import { rpc } from '../../shared/rpc'
 
 // Flow: amount (number pad) -> category -> account (default lastAcc) -> Save.
@@ -29,6 +29,7 @@ Page(
     },
 
     build() {
+      fullScreen()
       this.g = group()
       this.showAmount()
       // Fetch categories/accounts in the background while typing the amount.
@@ -116,7 +117,7 @@ Page(
       }
       cats.forEach((c, i) => {
         button(g, {
-          y: 104 + i * 84, h: 74, text: c, text_size: 28,
+          y: 104 + i * 84, h: 74, text: short(c, 18), text_size: 28,
           click_func: () => {
             this.state.cat = c
             this.state.acc = this.defaultAcc()
@@ -145,7 +146,7 @@ Page(
       text(g, { y: 16, h: 50, text: this.peso(this.state.amt), text_size: 36 })
       text(g, { y: 62, h: 30, text: this.state.cat, text_size: 24, color: C.dim })
       this.saveBtn = button(g, {
-        y: 104, h: 86, text: 'Save · ' + this.accName(this.state.acc), text_size: 28,
+        y: 104, h: 86, text: 'Save · ' + short(this.accName(this.state.acc), 12), text_size: 28,
         normal_color: C.green, press_color: C.greenPress,
         click_func: () => this.save(),
       })
@@ -154,7 +155,7 @@ Page(
       accs.forEach((a, i) => {
         const sel = a.id === this.state.acc
         button(g, {
-          y: 244 + i * 80, h: 70, text: (sel ? '✓ ' : '') + a.name, text_size: 26,
+          y: 244 + i * 80, h: 70, text: (sel ? '✓ ' : '') + short(a.name, 18), text_size: 26,
           normal_color: sel ? 0x2c3e2f : C.card,
           click_func: () => {
             this.state.acc = a.id

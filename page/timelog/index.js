@@ -1,7 +1,7 @@
 import { BasePage } from '@zeppos/zml/base-page'
 import { widget, text_style } from '@zos/ui'
 import { setPageBrightTime, resetPageBrightTime } from '@zos/display'
-import { group, text, button, setText, hex, darker, clock, errorText, C, W, PAD } from '../../shared/ui'
+import { group, text, button, setText, hex, darker, clock, errorText, C, W, PAD, fullScreen, short } from '../../shared/ui'
 import { rpc } from '../../shared/rpc'
 
 const CARD_Y = 70
@@ -15,6 +15,7 @@ Page(
     state: { cats: [], current: null, busy: false, timer: null, alive: true },
 
     build() {
+      fullScreen()
       this.top = group()
       this.body = group()
       text(this.top, { y: 16, h: 44, text: 'Time Log', text_size: 30 })
@@ -121,7 +122,7 @@ Page(
         const running = cur && cur.cat === c.id
         const col = hex(c.c)
         button(b, {
-          y, h: ROW_H, text: (running ? '■ ' : '') + c.name, text_size: 28,
+          y, h: ROW_H, text: (running ? '■ ' : '') + short(c.name, 15), text_size: 28,
           normal_color: running ? darker(col, 0.45) : C.card,
           press_color: darker(col, 0.35),
           click_func: () => this.tap(c.id),

@@ -1,5 +1,5 @@
 // Small UI helpers for the Bip 6 (390 x 450, square, corner radius 86).
-import { createWidget, deleteWidget, widget, align, prop, text_style } from '@zos/ui'
+import { createWidget, deleteWidget, widget, align, prop, text_style, setStatusBarVisible } from '@zos/ui'
 import { scrollTo } from '@zos/page'
 
 export const W = 390
@@ -17,6 +17,20 @@ export const C = {
   green: 0x34c759,
   greenPress: 0x249a44,
   red: 0xff453a,
+}
+
+// The Bip 6 system status bar (app name + clock) sits on top of page content.
+// Hide it so the layout below can use the whole 390 x 450 screen.
+export function fullScreen() {
+  try {
+    setStatusBarVisible(false)
+  } catch (e) {}
+}
+
+// Shorten a label so it fits on one line of a button.
+export function short(s, n = 16) {
+  s = String(s == null ? '' : s)
+  return s.length > n ? s.slice(0, n - 1) + '…' : s
 }
 
 // Keeps track of widgets so a page can wipe and redraw a section.

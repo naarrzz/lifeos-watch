@@ -1,10 +1,11 @@
 import { BasePage } from '@zeppos/zml/base-page'
 import { push } from '@zos/router'
-import { group, text, button, C, W } from '../../shared/ui'
+import { group, text, button, C, W, fullScreen, short } from '../../shared/ui'
 
 Page(
   BasePage({
     build() {
+      fullScreen()
       const g = group()
       text(g, { y: 40, h: 50, text: 'LifeOS', text_size: 36 })
       text(g, { y: 92, h: 34, text: 'What to log?', text_size: 24, color: C.dim })
