@@ -1,3 +1,4 @@
+import './guard'
 import { BaseSideService } from '@zeppos/zml/base-side'
 import { API_BASE, MOCK } from './config'
 import { mockApi } from './mock'
@@ -88,7 +89,8 @@ AppSideService(
       if (code && !this.settings.getItem('token')) this.claim(String(code))
     },
 
-    onSettingsChange({ key, newValue }) {
+    onSettingsChange(e) {
+      const { key, newValue } = e || {}
       if (key === 'pairCode' && newValue) this.claim(String(newValue))
       if (key === 'disconnect' && newValue) {
         this.settings.removeItem('token')
