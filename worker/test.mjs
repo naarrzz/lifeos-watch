@@ -232,4 +232,15 @@ await t("MCP: claim key, initialize, list, add, read, start, stop", async () => 
   assert.ok((await call("get_logs", { from: "2026-01-01", to: "2026-03-01" })).err, "31-day cap");
 });
 
+await t("OAuth discovery paths are plain 404, not 401", async () => {
+  const worker = (await import("./worker.js")).default;
+  const env = { DB: fakeD1(), FIREBASE_SA: JSON.stringify({ project_id: "p", client_email: "x", private_key: "" }) };
+  for (const p of ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp/abc", "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration", "/register"]) {
+    for (const method of ["GET", "POST"]) {
+      const r = await worker.fetch(new Request("https://w" + p, { method }), env);
+      assert.equal(r.status, 404, method + " " + p); assert.equal(r.headers.get("WWW-Authenticate"), null);
+    }
+  }
+  assert.equal((await worker.fetch(new Request("https://w/tl"), env)).status, 401, "watch routes still need a token");
+});
 console.log(pass + " passed" + (process.exitCode ? ", some FAILED" : ""));

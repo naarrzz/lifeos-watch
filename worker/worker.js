@@ -18,6 +18,7 @@ import { firestore, verifyIdToken } from "./google.js";
 import { parseCurrent, currentBody, keysFor, tap } from "./tl.js";
 import { mcpClaim, mcpFetch } from "./mcp.js";
 
+const WATCH_ROUTES = ["/tl", "/tl/tap", "/pera", "/pera/add"];
 const CODE_TTL = 10 * 60000, VERSION = "watch-0.1.0";
 const LIQUID = ["cash", "wallet", "savings"];
 // Pera's built-in expense categories (pera/parse.js), for an account that never changed them.
@@ -157,6 +158,9 @@ export default {
         return r ? json(r) : json({ error: "code" }, 400);
       }
       if (path.startsWith("/mcp/")) return mcpFetch(req, env, fs, path.slice(5), sha);
+      // Unknown paths (OAuth discovery like /.well-known/*, /register) get a plain 404, never a 401:
+      // a 401 makes MCP clients think the server wants OAuth sign-in.
+      if (!WATCH_ROUTES.includes(path)) return json({ error: "not found" }, 404);
       const uid = await watchUid(env, bearer(req));
       if (!uid) return json({ error: "token" }, 401);
       if (path === "/tl" && req.method === "GET") return json(await tlGet(fs, uid));

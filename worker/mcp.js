@@ -217,16 +217,18 @@ export async function handleRpc(fs, uid, msg) {
 }
 
 export async function mcpFetch(req, env, fs, key, sha) {
-  const h = { "Content-Type": "application/json", "Cache-Control": "no-store" };
-  if (req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });   // no SSE stream
+  const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Accept, Mcp-Session-Id, Mcp-Protocol-Version" };
+  const h = { "Content-Type": "application/json", "Cache-Control": "no-store", ...cors };
+  // No auth here: the key in the URL is the auth, so never 401 / WWW-Authenticate.
+  if (req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST", ...cors } });   // no SSE stream
   const uid = await mcpUid(env, key, sha);
   if (!uid) return new Response(JSON.stringify({ error: "unknown key" }), { status: 404, headers: h });
   let body;
   try { body = await req.json(); } catch (e) { return new Response(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }), { status: 400, headers: h }); }
   if (Array.isArray(body)) {
     const out = (await Promise.all(body.map(m => handleRpc(fs, uid, m)))).filter(Boolean);
-    return out.length ? new Response(JSON.stringify(out), { headers: h }) : new Response(null, { status: 202 });
+    return out.length ? new Response(JSON.stringify(out), { headers: h }) : new Response(null, { status: 202, headers: cors });
   }
   const out = await handleRpc(fs, uid, body);
-  return out ? new Response(JSON.stringify(out), { headers: h }) : new Response(null, { status: 202 });
+  return out ? new Response(JSON.stringify(out), { headers: h }) : new Response(null, { status: 202, headers: cors });
 }
