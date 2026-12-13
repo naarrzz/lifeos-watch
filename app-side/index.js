@@ -71,7 +71,7 @@ AppSideService(
       const res = await this.api('POST', '/pair/claim', { code }, false)
       this.settings.removeItem('pairCode')
       if (res.error || !res.token) {
-        const msg = res.error === 'offline' ? 'Walang internet' : res.status === 429 ? 'Dami nang tries, hintay muna' : 'Mali o expired na yung code'
+        const msg = res.error === 'offline' ? 'No internet on phone' : res.status === 429 ? 'Too many tries, wait a minute' : 'Wrong or expired code'
         this.setPairState('error', msg)
         return
       }

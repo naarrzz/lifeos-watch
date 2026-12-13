@@ -18,7 +18,7 @@ Page(
       this.top = group()
       this.body = group()
       text(this.top, { y: 16, h: 44, text: 'Time Log', text_size: 30 })
-      this.showMessage('Kinukuha…')
+      this.showMessage('Loading…')
       this.load()
     },
 
@@ -45,7 +45,7 @@ Page(
     tap(catId) {
       if (this.state.busy) return
       this.state.busy = true
-      if (this.status) setText(this.status, 'Sandali…')
+      if (this.status) setText(this.status, 'One sec…')
       rpc(this, 'tl.tap', { cat: catId }).then((res) => {
         this.state.busy = false
         if (!this.state.alive) return
@@ -68,9 +68,9 @@ Page(
       })
       if (retry) {
         button(this.body, {
-          y: 300, x: 95, w: 200, h: 70, text: 'Ulitin',
+          y: 300, x: 95, w: 200, h: 70, text: 'Retry',
           click_func: () => {
-            this.showMessage('Kinukuha…')
+            this.showMessage('Loading…')
             this.load()
           },
         })
@@ -99,21 +99,21 @@ Page(
         })
         text(b, { x: PAD + 20, w: W - PAD * 2 - 40, y: CARD_Y + 12, h: 40, text: curCat ? curCat.name : 'Tile', text_size: 30 })
         this.timerText = text(b, { x: PAD + 20, w: W - PAD * 2 - 40, y: CARD_Y + 50, h: 44, text: clock(Date.now() - cur.start), text_size: 36, color: col })
-        this.status = text(b, { y: CARD_Y + CARD_H - 30, h: 26, text: 'tap para i-stop', text_size: 18, color: C.dim })
+        this.status = text(b, { y: CARD_Y + CARD_H - 30, h: 26, text: 'tap to stop', text_size: 18, color: C.dim })
         this.state.timer = setInterval(() => {
           if (this.timerText) setText(this.timerText, clock(Date.now() - cur.start))
         }, 1000)
       } else {
         button(b, { y: CARD_Y, h: CARD_H, radius: 24, text: '', normal_color: C.card, press_color: C.card })
-        text(b, { y: CARD_Y + 22, h: 40, text: 'Walang naka-on', text_size: 30 })
-        this.status = text(b, { y: CARD_Y + 64, h: 30, text: 'pili ka ng tile sa baba', text_size: 20, color: C.dim })
+        text(b, { y: CARD_Y + 22, h: 40, text: 'Nothing running', text_size: 30 })
+        this.status = text(b, { y: CARD_Y + 64, h: 30, text: 'pick a tile below', text_size: 20, color: C.dim })
         this.timerText = null
       }
 
       // Tile list. The page scrolls on its own once it is taller than the screen.
       const cats = this.state.cats
       if (!cats.length) {
-        text(b, { y: LIST_Y + 20, h: 40, text: 'Walang tiles', text_size: 24, color: C.dim })
+        text(b, { y: LIST_Y + 20, h: 40, text: 'No tiles yet', text_size: 24, color: C.dim })
         return
       }
       cats.forEach((c, i) => {

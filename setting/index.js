@@ -21,9 +21,9 @@ AppSettingsPage({
 
     if (token) {
       return Section({}, [
-        View({ style: box }, [Text({ bold: true, paragraph: true }, ['Connected' + (name ? ' bilang ' + name : '') + ' ✓'])]),
+        View({ style: box }, [Text({ bold: true, paragraph: true }, ['Connected' + (name ? ' as ' + name : '') + ' ✓'])]),
         View({ style: { ...box, ...note } }, [
-          Text({ paragraph: true }, ['Pwede ka na mag-log ng Time Log at Pera sa relo.']),
+          Text({ paragraph: true }, ['You can now log Time Log and Pera from the watch.']),
         ]),
         View({ style: box }, [
           Button({
@@ -36,15 +36,15 @@ AppSettingsPage({
     }
 
     let status = ''
-    if (st.state === 'pairing' || s.getItem('pairCode')) status = 'Kino-connect…'
-    else if (st.state === 'error') status = st.msg || 'Di gumana, try ulit'
-    else if (st.state === 'revoked') status = 'Na-disconnect sa web. Gawa ng bagong code.'
+    if (st.state === 'pairing' || s.getItem('pairCode')) status = 'Connecting…'
+    else if (st.state === 'error') status = st.msg || 'That didn\'t work, try again'
+    else if (st.state === 'revoked') status = 'Disconnected from the web. Get a new code.'
 
     return Section({}, [
-      View({ style: box }, [Text({ bold: true, paragraph: true }, ['I-connect ang relo'])]),
+      View({ style: box }, [Text({ bold: true, paragraph: true }, ['Connect your watch'])]),
       View({ style: { ...box, ...note } }, [
         Text({ paragraph: true }, [
-          'Sa Time Log o Pera: Settings → Connect watch. I-type dito yung 6-digit code.',
+          'In Time Log or Pera, open Settings → Connect watch, then enter the 6-digit code here.',
         ]),
       ]),
       View({ style: box }, [
@@ -55,7 +55,7 @@ AppSettingsPage({
           onChange: (val) => {
             const code = String(val || '').replace(/\D/g, '')
             if (code.length !== 6) {
-              s.setItem('pairState', JSON.stringify({ state: 'error', msg: '6 digits dapat', at: Date.now() }))
+              s.setItem('pairState', JSON.stringify({ state: 'error', msg: 'Code must be 6 digits', at: Date.now() }))
               return
             }
             s.setItem('pairState', JSON.stringify({ state: 'pairing', at: Date.now() }))

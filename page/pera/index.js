@@ -97,7 +97,7 @@ Page(
     toCategory() {
       if (this.amount() <= 0) return
       if (this.state.loaded) return this.showCategories()
-      this.showMessage('Kinukuha…')
+      this.showMessage('Loading…')
       this.load().then((res) => {
         if (!this.state.alive) return
         if (res.error) return this.showMessage(errorText(res.error), true)
@@ -109,10 +109,10 @@ Page(
       const g = this.g
       g.clear()
       text(g, { y: 16, h: 50, text: this.peso(this.state.amt), text_size: 36 })
-      text(g, { y: 64, h: 30, text: 'Saan napunta?', text_size: 22, color: C.dim })
+      text(g, { y: 64, h: 30, text: 'What for?', text_size: 22, color: C.dim })
       const cats = this.state.cats
       if (!cats.length) {
-        text(g, { y: 140, h: 40, text: 'Walang categories', text_size: 24, color: C.dim })
+        text(g, { y: 140, h: 40, text: 'No categories', text_size: 24, color: C.dim })
       }
       cats.forEach((c, i) => {
         button(g, {
@@ -145,11 +145,11 @@ Page(
       text(g, { y: 16, h: 50, text: this.peso(this.state.amt), text_size: 36 })
       text(g, { y: 62, h: 30, text: this.state.cat, text_size: 24, color: C.dim })
       this.saveBtn = button(g, {
-        y: 104, h: 86, text: 'I-save · ' + this.accName(this.state.acc), text_size: 28,
+        y: 104, h: 86, text: 'Save · ' + this.accName(this.state.acc), text_size: 28,
         normal_color: C.green, press_color: C.greenPress,
         click_func: () => this.save(),
       })
-      text(g, { y: 206, h: 30, text: 'Ibang account:', text_size: 20, color: C.dim })
+      text(g, { y: 206, h: 30, text: 'Other account:', text_size: 20, color: C.dim })
       const accs = this.state.accs
       accs.forEach((a, i) => {
         const sel = a.id === this.state.acc
@@ -168,7 +168,7 @@ Page(
     save() {
       if (this.state.saving || !this.state.acc) return
       this.state.saving = true
-      setText(this.saveBtn, 'Sine-save…')
+      setText(this.saveBtn, 'Saving…')
       rpc(this, 'pera.add', { amt: this.amount(), cat: this.state.cat, acc: this.state.acc }).then((res) => {
         this.state.saving = false
         if (!this.state.alive) return
@@ -182,19 +182,19 @@ Page(
       const g = this.g
       g.clear()
       text(g, { y: 110, h: 80, text: '✓', text_size: 72, color: C.green })
-      text(g, { y: 196, h: 44, text: 'Na-save na!', text_size: 32 })
+      text(g, { y: 196, h: 44, text: 'Saved!', text_size: 32 })
       button(g, {
-        y: 270, h: 72, text: 'Isa pa', click_func: () => {
+        y: 270, h: 72, text: 'Add another', click_func: () => {
           this.state.amt = ''
           this.state.cat = null
           this.showAmount()
         },
       })
-      button(g, { y: 352, x: 95, w: 200, h: 60, text: 'Tapos na', text_size: 24, click_func: () => back() })
+      button(g, { y: 352, x: 95, w: 200, h: 60, text: 'Done', text_size: 24, click_func: () => back() })
     },
 
     backRow(y, fn) {
-      button(this.g, { y: y + 6, x: 95, w: 200, h: 60, text: '‹ Balik', text_size: 24, click_func: fn })
+      button(this.g, { y: y + 6, x: 95, w: 200, h: 60, text: '‹ Back', text_size: 24, click_func: fn })
       text(this.g, { y: y + 70, h: 60, text: '' })
     },
 
@@ -204,10 +204,10 @@ Page(
       text(g, { y: 130, h: 120, text: msg, text_size: 28, color: C.dim, text_style: text_style.WRAP })
       if (retry) {
         button(g, {
-          y: 280, x: 95, w: 200, h: 70, text: 'Ulitin',
+          y: 280, x: 95, w: 200, h: 70, text: 'Retry',
           click_func: () => (onRetry ? onRetry() : this.toCategory()),
         })
-        button(g, { y: 360, x: 95, w: 200, h: 60, text: '‹ Balik', text_size: 24, click_func: () => this.showAmount() })
+        button(g, { y: 360, x: 95, w: 200, h: 60, text: '‹ Back', text_size: 24, click_func: () => this.showAmount() })
       }
     },
   }),

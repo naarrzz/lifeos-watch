@@ -34,7 +34,7 @@ The watch has no internet. The side service (`app-side/index.js`) relays request
 | `worker/` | Cloudflare Worker (separate deploy) |
 
 Side-service methods: `tl.get`, `tl.tap {cat}`, `pera.get`, `pera.add {amt, cat, acc}`.
-Errors come back as `{error}`: `offline` → "Walang connection sa phone", `not_paired`/`unauthorized` → pair again.
+Errors come back as `{error}`: `offline` → "Can't reach phone", `not_paired`/`unauthorized` → pair again.
 
 ## Build
 

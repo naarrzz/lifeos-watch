@@ -86,9 +86,9 @@ export function clock(ms) {
   return h + ':' + p(m) + ':' + p(sec)
 }
 
-// Maps a side-service error code to Taglish copy.
+// Maps a side-service error code to UI copy.
 export function errorText(err) {
-  if (err === 'not_paired' || err === 'unauthorized') return 'Di pa naka-connect.\nI-pair sa Zepp app settings'
-  if (err === 'offline' || err === 'no_phone') return 'Walang connection sa phone'
-  return 'May error: ' + err
+  if (err === 'not_paired' || err === 'unauthorized') return 'Not connected.\nPair in Zepp app settings'
+  if (err === 'offline' || err === 'no_phone') return "Can't reach phone"
+  return 'Error: ' + err
 }

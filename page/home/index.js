@@ -7,7 +7,7 @@ Page(
     build() {
       const g = group()
       text(g, { y: 40, h: 50, text: 'LifeOS', text_size: 36 })
-      text(g, { y: 92, h: 34, text: 'Ano ilo-log mo?', text_size: 24, color: C.dim })
+      text(g, { y: 92, h: 34, text: 'What to log?', text_size: 24, color: C.dim })
       button(g, {
         y: 150, h: 120, text: 'Time Log', text_size: 38,
         normal_color: C.accent, press_color: C.accentPress,
