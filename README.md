@@ -1,10 +1,18 @@
 # lifeos-watch
 
-Zepp OS mini app for the **Amazfit Bip 6** (Zepp OS 5.0, API_LEVEL 4.2, 390×450 square).
+Zepp OS mini app for the **Amazfit Bip 6** (API_LEVEL 4.2, 390×450 square).
 Quick logging from the wrist for two web apps:
 
 - **Time Log**: see the running tile + live timer, tap a tile to switch, tap the running one to stop.
 - **Pera**: number pad → category → account → Save. No balances are ever sent to or shown on the watch.
+
+## Status (December 2026)
+
+**Blocked on iOS.** The watch pages and the Worker work, but on an iPhone the Zepp app (10.11.3) never
+starts the side service. Every request fails on the watch with `shake timeout`, so the app can't
+reach the internet yet. The same happens with a minimal side service and with another open-source
+Bip 6 app that works for others, so the problem looks like it is in the Zepp iOS app, not in this code.
+Reported here: https://github.com/orgs/zepp-health/discussions/625
 
 ```
 watch (page/*) ⇄ BLE ⇄ Zepp phone app (app-side) ⇄ HTTPS ⇄ watch.narzangelo.com (worker/) ⇄ Firestore
