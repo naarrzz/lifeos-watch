@@ -81,6 +81,7 @@ AppSideService(
     },
 
     claimPending() {
+      if (!this.settings) return
       const code = this.settings.getItem('pairCode')
       if (code && !this.settings.getItem('token')) this.claim(String(code))
     },

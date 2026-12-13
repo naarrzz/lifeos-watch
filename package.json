@@ -16,7 +16,7 @@
     "@zeppos/zeus-cli": "^1.10.3"
   },
   "dependencies": {
-    "@zeppos/zml": "^0.0.50"
+    "@zeppos/zml": "0.0.43"
   },
   "private": true
 }
