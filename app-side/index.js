@@ -22,6 +22,7 @@ function parse(body) {
 AppSideService(
   BaseSideService({
     onInit() {
+      console.log('[LifeOS side] onInit')
       // Lets the settings page show that the phone side service actually started.
       if (this.settings) this.settings.setItem('sideStart', String(Date.now()))
       // Settings may have changed while the service was asleep.
@@ -101,6 +102,7 @@ AppSideService(
     },
 
     onRequest(req, reply) {
+      console.log('[LifeOS side] request ' + (req && req.method))
       const p = (req && req.params) || {}
       let job
       try {

@@ -4,6 +4,7 @@
 // phone app doesn't provide one of them, the whole side service throws before
 // AppSideService() is registered, so it never starts. Declare the missing ones here
 // so zml falls back instead of crashing. (zml 0.0.50 guards these itself.)
+console.log('[LifeOS side] bundle loaded')
 const g = typeof globalThis !== 'undefined' ? globalThis : Function('return this')()
 
 if (typeof transferFile === 'undefined') g.transferFile = undefined
