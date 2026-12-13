@@ -1,0 +1,83 @@
+// Time Log rules for the watch, ported from time-log/index.html (switchTo, stopNow, closeCurrent, addSession, addKas, carve).
+// Pure functions: the Worker reads the day docs, these change them, the Worker writes them back.
+// Days are keyed by the Philippine date (UTC+8, no daylight saving), same as the phone and web app.
+
+export const MIN = 60000, DAY = 864e5;
+const TZ = 8 * 3600000;
+const pad = n => String(n).padStart(2, "0");
+export const keyOf = t => { const d = new Date(t + TZ); return d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate()); };
+export const midnight = t => Math.floor((t + TZ) / DAY) * DAY - TZ;
+export const nextMidnight = t => midnight(t) + DAY;
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const createdOf = s => s.c || (s.id && s.id.length > 5 ? parseInt(s.id.slice(0, -5), 36) : 0) || 0;
+// An auto Kasabay (work standby) stops at 6 PM of the day it started, Philippine time.
+const kasEnd = (k, t) => { const stop = !k.auto ? null : k.stop || midnight(k.start) + 18 * 3600000; return stop ? Math.min(t, stop) : t; };
+
+export function parseCurrent(b) {
+  if (!b || b.active === false || !b.cat) return null;
+  return { cat: b.cat, start: b.start, kas: Array.isArray(b.kas) ? b.kas : [], sub: b.sub || undefined };
+}
+export const currentBody = c => c ? { active: true, cat: c.cat, start: c.start, kas: c.kas || [], sub: c.sub || null } : { active: false };
+
+// Day keys a close at `now` may touch.
+export function keysFor(current, now) {
+  if (!current) return [];
+  const from = Math.min(current.start, ...(current.kas || []).map(k => k.start));
+  const keys = [];
+  for (let d = midnight(from); d < now; d = nextMidnight(d)) keys.push(keyOf(d));
+  return keys;
+}
+
+// days: { key: { sessions: [], kasabay: [] } } (mutated). Returns the set of changed keys.
+function carve(days, start, end, touched) {
+  for (let d = midnight(start); d < end; d = nextMidnight(d)) {
+    const key = keyOf(d), day = days[key];
+    if (!day || !day.sessions.length) continue;
+    const out = []; let changed = false;
+    day.sessions.forEach(s => {
+      if (s.end <= start || s.start >= end) { out.push(s); return; }
+      changed = true;
+      let keptFirst = false;
+      if (s.start < start && start - s.start >= MIN) { out.push(Object.assign({}, s, { end: start, c: createdOf(s) })); keptFirst = true; }
+      if (s.end > end && s.end - end >= MIN) out.push(Object.assign({}, s, { id: keptFirst ? uid() : s.id, c: createdOf(s), start: end }));
+    });
+    if (changed) { day.sessions = out; touched.add(key); }
+  }
+}
+const dayOf = (days, key) => (days[key] = days[key] || { sessions: [], kasabay: [] });
+
+function addSession(days, cat, start, end, sub, touched) {
+  carve(days, start, end, touched);
+  const created = Date.now();
+  for (let s = start; s < end;) {
+    const e = Math.min(end, nextMidnight(s));
+    if (e - s >= MIN) {
+      const key = keyOf(s), rec = { id: uid(), c: created, cat, start: s, end: e };
+      if (sub) rec.sub = sub;
+      dayOf(days, key).sessions.push(rec); touched.add(key);
+    }
+    s = e;
+  }
+}
+function addKas(days, cat, start, end, touched) {
+  for (let s = start; s < end;) {
+    const e = Math.min(end, nextMidnight(s));
+    if (e - s >= MIN) {
+      const key = keyOf(s);
+      dayOf(days, key).kasabay.push({ id: uid(), c: Date.now(), cat, start: s, end: e });
+      touched.add(key);
+    }
+    s = e;
+  }
+}
+
+// Tap on a tile: the running one stops, any other switches to it. Returns { current, touched }.
+export function tap(days, current, cat, now) {
+  const touched = new Set();
+  if (current) {
+    addSession(days, current.cat, current.start, now, current.sub, touched);
+    (current.kas || []).forEach(k => addKas(days, k.cat, k.start, kasEnd(k, now), touched));
+    if (current.cat === cat) return { current: null, touched };
+  }
+  return { current: { cat, start: now, kas: [] }, touched };
+}

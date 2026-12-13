@@ -1,0 +1,9 @@
+{
+  "name": "lifeos-watch-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test.mjs",
+    "deploy": "npx wrangler deploy"
+  }
+}

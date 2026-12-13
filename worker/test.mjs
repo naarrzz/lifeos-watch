@@ -1,0 +1,194 @@
+// node test.mjs — no network, no Cloudflare: D1 and Firestore are faked in memory.
+import assert from "node:assert/strict";
+import { keyOf, midnight, tap, keysFor, MIN } from "./tl.js";
+import { toFields, fromFields, verifyIdToken } from "./google.js";
+import { pairStart, pairClaim, watchUid, sha, tlTap, tlGet, peraGet, peraAdd, PERA_EXP } from "./worker.js";
+
+let pass = 0;
+const t = async (name, fn) => { try { await fn(); pass++; } catch (e) { console.error("FAIL " + name + "\n", e); process.exitCode = 1; } };
+const H = 3600000;
+const at = (date, hm) => Date.parse(date + "T" + hm + ":00+08:00");   // Philippine time
+
+// ---------- fakes ----------
+function fakeD1() {
+  const codes = new Map(), tokens = new Map();
+  const run = (sql, a) => {
+    if (sql.startsWith("DELETE FROM codes WHERE uid")) { for (const [k, v] of codes) if (v.uid === a[0] || v.exp < a[1]) codes.delete(k); return 0; }
+    if (sql.startsWith("DELETE FROM codes WHERE code")) return codes.delete(a[0]) ? 1 : 0;
+    if (sql.startsWith("DELETE FROM codes WHERE exp")) { for (const [k, v] of codes) if (v.exp < a[0]) codes.delete(k); return 0; }
+    if (sql.startsWith("INSERT OR IGNORE INTO codes")) { if (codes.has(a[0])) return 0; codes.set(a[0], { uid: a[1], name: a[2], exp: a[3] }); return 1; }
+    if (sql.startsWith("INSERT INTO tokens")) { tokens.set(a[0], { uid: a[1], created: a[2], last_used: a[3] }); return 1; }
+    if (sql.startsWith("UPDATE tokens")) { tokens.get(a[1]).last_used = a[0]; return 1; }
+    if (sql.startsWith("DELETE FROM tokens WHERE uid")) { for (const [k, v] of tokens) if (v.uid === a[0]) tokens.delete(k); return 0; }
+    throw new Error("sql? " + sql);
+  };
+  const first = (sql, a) => {
+    if (sql.startsWith("SELECT uid, name, exp FROM codes")) return codes.get(a[0]) || null;
+    if (sql.startsWith("SELECT uid FROM tokens")) return tokens.get(a[0]) || null;
+    throw new Error("sql? " + sql);
+  };
+  return { codes, tokens, prepare: sql => ({ bind: (...a) => ({ run: async () => ({ meta: { changes: run(sql, a) } }), first: async () => first(sql, a) }) }) };
+}
+function fakeFs(docs = {}) {
+  let n = 0;
+  const store = new Map(Object.entries(docs).map(([p, d]) => [p, { data: d, updateTime: "t" + n++ }]));
+  return {
+    store, projectId: "time-log-110526",
+    async getMany(paths) { return Object.fromEntries(paths.map(p => [p, store.has(p) ? structuredClone(store.get(p)) : null])); },
+    async get(p) { return (await this.getMany([p]))[p]; },
+    async list(path) { return [...store].filter(([p]) => p.startsWith(path + "/") && !p.slice(path.length + 1).includes("/")).map(([p, d]) => ({ id: p.split("/").pop(), data: d.data })); },
+    async commit(writes) {
+      for (const w of writes) {
+        const cur = store.get(w.path);
+        if (w.mustNotExist && cur) { const e = new Error("exists"); e.code = "ALREADY_EXISTS"; throw e; }
+        if (w.updateTime && (!cur || cur.updateTime !== w.updateTime)) { const e = new Error("stale"); e.code = "FAILED_PRECONDITION"; throw e; }
+      }
+      // Round-trip through Firestore's value format, like the real thing.
+      writes.forEach(w => {
+        const data = fromFields(toFields(w.data));
+        const prev = store.get(w.path);
+        store.set(w.path, { data: w.mask && prev ? Object.assign({}, prev.data, data) : data, updateTime: "t" + n++ });
+      });
+    }
+  };
+}
+
+// ---------- Time Log rules ----------
+await t("keys and midnight are Philippine time", () => {
+  assert.equal(keyOf(at("2026-12-13", "23:30")), "2026-12-13");
+  assert.equal(keyOf(at("2026-12-14", "00:10")), "2026-12-14");
+  assert.equal(midnight(at("2026-12-13", "15:00")), at("2026-12-13", "00:00"));
+});
+await t("start, switch, stop", () => {
+  const days = {};
+  let r = tap(days, null, "gym", at("2026-12-13", "08:00"));
+  assert.deepEqual(r.current, { cat: "gym", start: at("2026-12-13", "08:00"), kas: [] });
+  assert.equal(r.touched.size, 0);
+  r = tap(days, r.current, "kain", at("2026-12-13", "09:30"));
+  assert.equal(r.current.cat, "kain");
+  assert.equal(days["2026-12-13"].sessions.length, 1);
+  assert.equal(days["2026-12-13"].sessions[0].end - days["2026-12-13"].sessions[0].start, 1.5 * H);
+  r = tap(days, r.current, "kain", at("2026-12-13", "10:00"));
+  assert.equal(r.current, null);
+  assert.deepEqual(days["2026-12-13"].sessions.map(s => s.cat), ["gym", "kain"]);
+});
+await t("splits at midnight", () => {
+  const days = {}, cur = { cat: "tulog", start: at("2026-12-13", "23:00"), kas: [] };
+  assert.deepEqual(keysFor(cur, at("2026-12-14", "07:00")), ["2026-12-13", "2026-12-14"]);
+  tap(days, cur, "tulog", at("2026-12-14", "07:00"));
+  assert.equal(days["2026-12-13"].sessions[0].end, at("2026-12-14", "00:00"));
+  assert.equal(days["2026-12-14"].sessions[0].start, at("2026-12-14", "00:00"));
+});
+await t("newest log wins over overlapping logs", () => {
+  const days = { "2026-12-13": { sessions: [
+    { id: "a", c: 1, cat: "school", start: at("2026-12-13", "09:00"), end: at("2026-12-13", "11:00") },
+    { id: "b", c: 1, cat: "org", start: at("2026-12-13", "09:30"), end: at("2026-12-13", "09:45") }
+  ], kasabay: [] } };
+  tap(days, { cat: "content", start: at("2026-12-13", "09:20"), kas: [] }, "content", at("2026-12-13", "10:00"));
+  const s = days["2026-12-13"].sessions.sort((x, y) => x.start - y.start).map(x => [x.cat, x.start, x.end]);
+  assert.deepEqual(s, [
+    ["school", at("2026-12-13", "09:00"), at("2026-12-13", "09:20")],
+    ["content", at("2026-12-13", "09:20"), at("2026-12-13", "10:00")],
+    ["school", at("2026-12-13", "10:00"), at("2026-12-13", "11:00")]
+  ]);
+});
+await t("closes Kasabay; auto one ends at 6 PM", () => {
+  const days = {}, cur = { cat: "content", start: at("2026-12-13", "17:00"), kas: [{ cat: "scroll", start: at("2026-12-13", "17:10") }, { cat: "intern", start: at("2026-12-13", "17:00"), auto: true }] };
+  tap(days, cur, "content", at("2026-12-13", "19:00"));
+  const k = days["2026-12-13"].kasabay;
+  assert.equal(k.find(x => x.cat === "scroll").end, at("2026-12-13", "19:00"));
+  assert.equal(k.find(x => x.cat === "intern").end, at("2026-12-13", "18:00"));
+});
+await t("under a minute is not saved", () => {
+  const days = {};
+  const r = tap(days, { cat: "gym", start: 1000, kas: [] }, "kain", 1000 + 30000);
+  assert.equal(r.touched.size, 0);
+});
+
+// ---------- Firestore values ----------
+await t("Firestore value round trip", () => {
+  const o = { a: 1, b: 1.5, c: "x", d: null, e: [1, { f: true }], g: { h: [] } };
+  assert.deepEqual(fromFields(toFields(o)), o);
+});
+
+// ---------- pairing ----------
+await t("code pairs once, expires, token stored hashed", async () => {
+  const env = { DB: fakeD1() }, now = 1e12;
+  const { code, exp } = await pairStart(env, { uid: "u1abcdefghij", name: "Narz" }, now);
+  assert.match(code, /^\d{6}$/); assert.equal(exp, now + 600000);
+  const r = await pairClaim(env, code, now + 1000);
+  assert.ok(r.token.length >= 40); assert.equal(r.name, "Narz");
+  assert.equal(await pairClaim(env, code, now + 2000), null, "second use");
+  assert.ok(!env.DB.tokens.has(r.token) && env.DB.tokens.has(await sha(r.token)));
+  assert.equal(await watchUid(env, r.token), "u1abcdefghij");
+  assert.equal(await watchUid(env, r.token + "x"), null);
+  const c2 = (await pairStart(env, { uid: "u1abcdefghij" }, now)).code;
+  assert.equal(await pairClaim(env, c2, now + 11 * 60000), null, "expired");
+  assert.equal(await pairClaim(env, "12ab56", now), null, "bad format");
+});
+await t("new code replaces the old one", async () => {
+  const env = { DB: fakeD1() };
+  const a = (await pairStart(env, { uid: "u1abcdefghij" }, 1e12)).code;
+  await pairStart(env, { uid: "u1abcdefghij" }, 1e12);
+  assert.equal(env.DB.codes.size, 1); assert.ok(!env.DB.codes.has(a) || env.DB.codes.size === 1);
+});
+
+// ---------- endpoints against fake Firestore ----------
+const U = "users/u1abcdefghij";
+await t("GET /tl hides removed tiles", async () => {
+  const fs = fakeFs({ [U + "/state/categories"]: { list: [{ id: "gym", name: "Gym", c: "#C9A227" }, { id: "intern", name: "Internship", c: "#2F6FBF", hidden: true }] }, [U + "/state/current"]: { active: true, cat: "gym", start: 5, kas: [] } });
+  assert.deepEqual(await tlGet(fs, "u1abcdefghij"), { cats: [{ id: "gym", name: "Gym", c: "#C9A227" }], current: { cat: "gym", start: 5 } });
+});
+await t("POST /tl/tap writes the day, history and running tile", async () => {
+  const now = at("2026-12-13", "10:00");
+  const fs = fakeFs({ [U + "/state/current"]: { active: true, cat: "gym", start: now - H, kas: [] }, [U + "/days/2026-12-13"]: { date: "2026-12-13", by: "main", sessions: [], kasabay: [] } });
+  const r = await tlTap(fs, "u1abcdefghij", "kain", now);
+  assert.deepEqual(r.current, { cat: "kain", start: now });
+  const day = fs.store.get(U + "/days/2026-12-13").data;
+  assert.equal(day.sessions.length, 1); assert.equal(day.sessions[0].cat, "gym");
+  assert.equal(fs.store.get(U + "/state/current").data.cat, "kain");
+  assert.ok([...fs.store.keys()].some(p => p.startsWith(U + "/days/2026-12-13/history/watch-")));
+  await tlTap(fs, "u1abcdefghij", "kain", now + 20 * MIN);
+  assert.equal(fs.store.get(U + "/state/current").data.active, false);
+});
+await t("tap retries when the phone changed it at the same time", async () => {
+  const now = at("2026-12-13", "10:00");
+  const fs = fakeFs({ [U + "/state/current"]: { active: true, cat: "gym", start: now - H, kas: [] } });
+  const commit = fs.commit.bind(fs); let first = true;
+  fs.commit = async w => { if (first) { first = false; fs.store.set(U + "/state/current", { data: { active: true, cat: "school", start: now - 30 * MIN, kas: [] }, updateTime: "phone" }); } return commit(w); };
+  await tlTap(fs, "u1abcdefghij", "kain", now);
+  const day = fs.store.get(U + "/days/2026-12-13").data;
+  assert.deepEqual(day.sessions.map(s => s.cat), ["school"], "used the phone's newer running tile");
+});
+await t("Pera: names only, defaults, add expense", async () => {
+  const fs = fakeFs({
+    [U + "/pera_acc/a1"]: { id: "a1", name: "GCash", type: "wallet", order: 1, bal: 999 },
+    [U + "/pera_acc/a2"]: { id: "a2", name: "Old", type: "archive" },
+    [U + "/pera_acc/a3"]: { id: "a3", name: "Cash", type: "cash", order: 0 }
+  });
+  const g = await peraGet(fs, "u1abcdefghij");
+  assert.deepEqual(g, { cats: PERA_EXP, accs: [{ id: "a3", name: "Cash" }, { id: "a1", name: "GCash" }], lastAcc: "a3" });
+  assert.deepEqual(await peraAdd(fs, "u1abcdefghij", { amt: -5, acc: "a1" }), { error: "amount" });
+  assert.deepEqual(await peraAdd(fs, "u1abcdefghij", { amt: 5, acc: "nope" }), { error: "account" });
+  const r = await peraAdd(fs, "u1abcdefghij", { amt: "85.5", acc: "a1", cat: "Food & coffee" }, 1e12);
+  const tx = fs.store.get(U + "/pera_tx/" + r.id).data;
+  assert.deepEqual({ ...tx, id: 0 }, { id: 0, t: 1e12, kind: "exp", amt: 85.5, fee: 0, acc: "a1", cat: "Food & coffee", note: "", src: "watch", c: 1e12 });
+  assert.equal(fs.store.get(U + "/pera/state").data.lastAcc, "a1");
+});
+
+// ---------- ID token ----------
+await t("Firebase ID token check", async () => {
+  const kp = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+  const jwk = { ...(await crypto.subtle.exportKey("jwk", kp.publicKey)), kid: "k1" };
+  globalThis.fetch = async () => ({ json: async () => ({ keys: [jwk] }) });
+  const b = o => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const sign = async body => { const h = b({ alg: "RS256", kid: "k1" }), p = b(body); return h + "." + p + "." + Buffer.from(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", kp.privateKey, new TextEncoder().encode(h + "." + p))).toString("base64url"); };
+  const now = Math.floor(Date.now() / 1000), P = "time-log-110526";
+  const good = { aud: P, iss: "https://securetoken.google.com/" + P, sub: "u1abcdefghij", iat: now, exp: now + 3600, name: "Narz" };
+  assert.deepEqual(await verifyIdToken(await sign(good), P), { uid: "u1abcdefghij", email: "", name: "Narz" });
+  assert.equal(await verifyIdToken(await sign({ ...good, aud: "other" }), P), null);
+  assert.equal(await verifyIdToken(await sign({ ...good, exp: now - 1 }), P), null);
+  const tok = await sign(good); assert.equal(await verifyIdToken(tok.slice(0, -4) + "AAAA", P), null);
+});
+
+console.log(pass + " passed" + (process.exitCode ? ", some FAILED" : ""));

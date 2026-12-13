@@ -1,0 +1,21 @@
+name = "lifeos-watch"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+routes = [{ pattern = "watch.narzangelo.com", custom_domain = true }]
+
+# Secret (not in this file): FIREBASE_SA = Firebase service account JSON. Set with: npx wrangler secret put FIREBASE_SA
+
+[[d1_databases]]
+binding = "DB"
+database_name = "lifeos-watch"
+database_id = "d4e66c4b-1320-443d-a4b9-8f220b42c9df"
+
+# Pairing code tries: 5 per minute per IP address
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "1003"
+simple = { limit = 5, period = 60 }
+
+[triggers]
+crons = ["23 3 * * *"]
