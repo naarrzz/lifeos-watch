@@ -12,9 +12,18 @@ function readState(storage) {
 const box = { padding: '12px 20px' }
 const note = { fontSize: '14px', color: '#888', marginTop: '8px' }
 
+function sideLine(storage) {
+  const t = Number(storage.getItem('sideStart'))
+  if (!t) return 'Phone service: not started yet'
+  const d = new Date(t)
+  const p = (x) => (x < 10 ? '0' + x : '' + x)
+  return 'Phone service: started ' + p(d.getHours()) + ':' + p(d.getMinutes())
+}
+
 AppSettingsPage({
   build(props) {
     const s = props.settingsStorage
+    const side = View({ style: { ...box, ...note } }, [Text({ paragraph: true }, [sideLine(s)])])
     const token = s.getItem('token')
     const name = s.getItem('name')
     const st = readState(s)
@@ -32,6 +41,7 @@ AppSettingsPage({
             onClick: () => s.setItem('disconnect', String(Date.now())),
           }),
         ]),
+        side,
       ])
     }
 
@@ -64,6 +74,7 @@ AppSettingsPage({
         }),
       ]),
       status ? View({ style: { ...box, ...note } }, [Text({ paragraph: true }, [status])]) : null,
+      side,
     ].filter(Boolean))
   },
 })

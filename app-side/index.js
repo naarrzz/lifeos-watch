@@ -21,6 +21,8 @@ function parse(body) {
 AppSideService(
   BaseSideService({
     onInit() {
+      // Lets the settings page show that the phone side service actually started.
+      if (this.settings) this.settings.setItem('sideStart', String(Date.now()))
       // Settings may have changed while the service was asleep.
       this.claimPending()
     },
