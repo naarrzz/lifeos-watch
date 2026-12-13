@@ -89,6 +89,9 @@ export function clock(ms) {
 // Maps a side-service error code to UI copy.
 export function errorText(err) {
   if (err === 'not_paired' || err === 'unauthorized') return 'Not connected.\nPair in Zepp app settings'
-  if (err === 'offline' || err === 'no_phone') return "Can't reach phone"
+  if (err === 'no_ble') return "Watch isn't connected\nto your phone"
+  if (err === 'no_side') return 'Phone app not responding.\nOpen Zepp on your phone,\nthen retry'
+  if (err === 'no_reply') return 'Phone took too long.\nTry again'
+  if (err === 'offline') return 'Your phone has\nno internet'
   return 'Error: ' + err
 }

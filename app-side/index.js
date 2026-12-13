@@ -97,9 +97,23 @@ AppSideService(
     },
 
     onRequest(req, reply) {
-      const p = req.params || {}
+      const p = (req && req.params) || {}
       let job
-      switch (req.method) {
+      try {
+        job = this.route(req && req.method, p)
+      } catch (e) {
+        job = Promise.resolve({ error: 'side_error' })
+      }
+      if (!job) return // not ours; leave it for zml's built-in handlers
+      job.then(
+        (r) => reply(null, r),
+        (e) => reply(null, { error: (e && e.message) || 'side_error' }),
+      )
+    },
+
+    route(method, p) {
+      let job
+      switch (method) {
         case 'tl.get':
           job = this.api('GET', '/tl').then((r) => (r.error ? r : { cats: r.cats || [], current: r.current || null }))
           break
@@ -124,12 +138,9 @@ AppSideService(
           )
           break
         default:
-          return // not ours; leave it for zml's built-in handlers
+          return null
       }
-      job.then(
-        (r) => reply(null, r),
-        (e) => reply(null, { error: (e && e.message) || 'side_error' }),
-      )
+      return job
     },
   }),
 )
