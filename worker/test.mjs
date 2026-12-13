@@ -2,11 +2,13 @@
 import assert from "node:assert/strict";
 import { keyOf, midnight, tap, keysFor, MIN } from "./tl.js";
 import { toFields, fromFields, verifyIdToken } from "./google.js";
-import { pairStart, pairClaim, watchUid, sha, tlTap, tlGet, peraGet, peraAdd, PERA_EXP } from "./worker.js";
+import { mcpClaim, mcpFetch, addLog, getLogs } from "./mcp.js";
+import { pairStart, pairClaim, watchUid, sha, newToken, tlTap, tlGet, peraGet, peraAdd, PERA_EXP } from "./worker.js";
 
 let pass = 0;
 const t = async (name, fn) => { try { await fn(); pass++; } catch (e) { console.error("FAIL " + name + "\n", e); process.exitCode = 1; } };
 const H = 3600000;
+const hhmm = t => new Date(t + 8 * H).toISOString().slice(11, 16);
 const at = (date, hm) => Date.parse(date + "T" + hm + ":00+08:00");   // Philippine time
 
 // ---------- fakes ----------
@@ -27,7 +29,7 @@ function fakeD1() {
     if (sql.startsWith("SELECT uid FROM tokens")) return tokens.get(a[0]) || null;
     throw new Error("sql? " + sql);
   };
-  return { codes, tokens, prepare: sql => ({ bind: (...a) => ({ run: async () => ({ meta: { changes: run(sql, a) } }), first: async () => first(sql, a) }) }) };
+  return { codes, tokens, prepare: sql => (sql = sql.replace("mcp_keys", "tokens"), { bind: (...a) => ({ run: async () => ({ meta: { changes: run(sql, a) } }), first: async () => first(sql, a) }) }) };
 }
 function fakeFs(docs = {}) {
   let n = 0;
@@ -189,6 +191,45 @@ await t("Firebase ID token check", async () => {
   assert.equal(await verifyIdToken(await sign({ ...good, aud: "other" }), P), null);
   assert.equal(await verifyIdToken(await sign({ ...good, exp: now - 1 }), P), null);
   const tok = await sign(good); assert.equal(await verifyIdToken(tok.slice(0, -4) + "AAAA", P), null);
+});
+
+// ---------- Claude MCP ----------
+await t("MCP: claim key, initialize, list, add, read, start, stop", async () => {
+  const U = "users/u1abcdefghij", env = { DB: fakeD1() };
+  const fs = fakeFs({ [U + "/state/categories"]: { list: [{ id: "gym", name: "Gym", c: "#f00", subs: ["Legs"] }, { id: "content", name: "Content", c: "#0f0" }, { id: "old", name: "Old", hidden: true }] } });
+  const { code } = await pairStart(env, { uid: "u1abcdefghij", name: "Narz" });
+  const { key } = await mcpClaim(env, code, sha, newToken);
+  assert.equal(await mcpClaim(env, code, sha, newToken), null, "code is one use");
+  let id = 0;
+  const rpc = async (method, params) => {
+    const r = await mcpFetch(new Request("https://x/mcp/" + key, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }) }), env, fs, key, sha);
+    return (await r.json()).result;
+  };
+  const call = async (name, args) => { const r = await rpc("tools/call", { name, arguments: args }); return { err: r.isError, text: r.content[0].text, json: r.isError ? null : JSON.parse(r.content[0].text) }; };
+  assert.equal((await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "c", version: "1" } })).protocolVersion, "2025-06-18");
+  const note = await mcpFetch(new Request("https://x/mcp/" + key, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) }), env, fs, key, sha);
+  assert.equal(note.status, 202);
+  assert.equal((await mcpFetch(new Request("https://x/mcp/bad" + key, { method: "POST", body: "{}" }), env, fs, "bad" + key, sha)).status, 404);
+  assert.deepEqual((await rpc("tools/list")).tools.map(x => x.name), ["list_tiles", "get_logs", "add_log", "start_tile", "stop_running"]);
+  assert.deepEqual((await call("list_tiles")).json.tiles.map(x => x.name), ["Gym", "Content"]);
+  const y = keyOf(Date.now() - 864e5);
+  const a = await call("add_log", { tile: "gym", date: y, start: "17:00", end: "18:30", specifically: "Legs" });
+  assert.ok(!a.err, a.text);
+  assert.ok((await call("add_log", { tile: "Content", date: y, start: "18:00", end: "19:00" })).json.ok);
+  const g = (await call("get_logs", { from: y })).json;
+  assert.deepEqual(g.days[0].logs.map(l => [l.tile, l.start, l.end, l.specifically]), [["Gym", "17:00", "18:00", "Legs"], ["Content", "18:00", "19:00", undefined]], "newest log wins");
+  assert.deepEqual(g.days[0].totals, { "Content": "1h 0m", "Gym": "1h 0m" });
+  assert.ok(fs.store.has(U + "/days/" + y) && [...fs.store.keys()].some(k => k.includes("/history/claude-")));
+  assert.match((await call("add_log", { tile: "Nope", start: "01:00", end: "02:00" })).text, /Unknown tile.*Gym, Content/);
+  assert.ok((await call("add_log", { tile: "gym", date: keyOf(Date.now() + 2 * 864e5), start: "01:00", end: "02:00" })).err, "future");
+  assert.ok((await call("start_tile", { tile: "Content" })).json.ok);
+  assert.equal((await call("get_logs", {})).json.running.tile, "Content");
+  assert.ok((await call("start_tile", { tile: "Content" })).err, "already running");
+  assert.match((await call("add_log", { tile: "gym", start: hhmm(Date.now() - 5 * 60000), end: hhmm(Date.now() + 60000) })).text, /running since|future/);
+  assert.ok((await call("stop_running")).json.ok);
+  assert.equal(fs.store.get(U + "/state/current").data.active, false);
+  assert.ok((await call("stop_running")).err);
+  assert.ok((await call("get_logs", { from: "2026-01-01", to: "2026-03-01" })).err, "31-day cap");
 });
 
 console.log(pass + " passed" + (process.exitCode ? ", some FAILED" : ""));

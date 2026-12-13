@@ -11,8 +11,12 @@
 //   POST /tl/tap       { cat }                      → { current }         tap a tile: switch to it, or stop it if it's the running one
 //   GET  /pera                                      → { cats, accs, lastAcc }   names only, never balances
 //   POST /pera/add     { amt, cat, acc }            → { ok, id }
+// Claude (Time Log MCP server, see mcp.js):
+//   POST /mcp/claim    { code }                     → { key }             same 6-digit code as the watch
+//   POST /mcp/<key>                                 MCP Streamable HTTP (connector URL)
 import { firestore, verifyIdToken } from "./google.js";
 import { parseCurrent, currentBody, keysFor, tap } from "./tl.js";
+import { mcpClaim, mcpFetch } from "./mcp.js";
 
 const CODE_TTL = 10 * 60000, VERSION = "watch-0.1.0";
 const LIQUID = ["cash", "wallet", "savings"];
@@ -129,7 +133,8 @@ export default {
   async fetch(req, env) {
     if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
     const path = new URL(req.url).pathname.replace(/\/+$/, "") || "/";
-    const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
+    const isMcp = path.startsWith("/mcp/") && path !== "/mcp/claim";
+    const body = req.method === "POST" && !isMcp ? await req.json().catch(() => ({})) : {};
     try {
       const fs = firestore(env.FIREBASE_SA);
       if (path === "/pair/start" || path === "/pair/revoke") {
@@ -145,6 +150,13 @@ export default {
         const r = await pairClaim(env, String(body.code || "").trim());
         return r ? json(r) : json({ error: "code" }, 400);
       }
+      if (path === "/mcp/claim") {
+        const ip = req.headers.get("CF-Connecting-IP") || "?";
+        if (env.LIMIT && !(await env.LIMIT.limit({ key: ip })).success) return json({ error: "slow down" }, 429);
+        const r = await mcpClaim(env, String(body.code || "").trim(), sha, newToken);
+        return r ? json(r) : json({ error: "code" }, 400);
+      }
+      if (path.startsWith("/mcp/")) return mcpFetch(req, env, fs, path.slice(5), sha);
       const uid = await watchUid(env, bearer(req));
       if (!uid) return json({ error: "token" }, 401);
       if (path === "/tl" && req.method === "GET") return json(await tlGet(fs, uid));

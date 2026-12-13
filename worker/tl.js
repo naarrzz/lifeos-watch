@@ -46,7 +46,7 @@ function carve(days, start, end, touched) {
 }
 const dayOf = (days, key) => (days[key] = days[key] || { sessions: [], kasabay: [] });
 
-function addSession(days, cat, start, end, sub, touched) {
+export function addSession(days, cat, start, end, sub, touched) {
   carve(days, start, end, touched);
   const created = Date.now();
   for (let s = start; s < end;) {
