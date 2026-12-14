@@ -4,7 +4,7 @@
     "appId": 20010,
     "appName": "LifeOS",
     "appType": "app",
-    "version": { "code": 2, "name": "0.1.1" },
+    "version": { "code": 3, "name": "0.1.2" },
     "icon": "icon.png",
     "vender": "naarrzz",
     "description": "Quick Time Log and Pera logging from the watch"
