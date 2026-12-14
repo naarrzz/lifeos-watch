@@ -8,11 +8,11 @@ Quick logging from the wrist for two web apps:
 
 ## Status (December 2026)
 
-**Blocked on iOS.** The watch pages and the Worker work, but on an iPhone the Zepp app (10.11.3) never
-starts the side service. Every request fails on the watch with `shake timeout`, so the app can't
-reach the internet yet. The same happens with a minimal side service and with another open-source
-Bip 6 app that works for others, so the problem looks like it is in the Zepp iOS app, not in this code.
-Reported here: https://github.com/orgs/zepp-health/discussions/625
+**Working on iOS (2026-12-14).** The side service starts and pairing works. The earlier
+`shake timeout` was the Zepp iOS app keeping the phone side of an appId stuck on its first installed
+build (see zeppos-samples#91). Moving to a fresh appId (20010) fixed it. If the phone side ever looks
+stale after an update, a new appId or a Zepp app reinstall clears it.
+Discussion: https://github.com/orgs/zepp-health/discussions/625
 
 ```
 watch (page/*) ⇄ BLE ⇄ Zepp phone app (app-side) ⇄ HTTPS ⇄ watch.narzangelo.com (worker/) ⇄ Firestore

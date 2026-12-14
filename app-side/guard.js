@@ -11,11 +11,11 @@ if (typeof transferFile === 'undefined') g.transferFile = undefined
 if (typeof messaging === 'undefined') g.messaging = undefined
 // zml's logger plugin reads sideService.appInfo.app.appName in onInit.
 if (typeof sideService === 'undefined') {
-  g.sideService = { appInfo: { app: { appId: 1141277, appName: 'LifeOS' } }, launchReasons: {}, launchArgs: undefined }
+  g.sideService = { appInfo: { app: { appId: 20010, appName: 'LifeOS' } }, launchReasons: {}, launchArgs: undefined }
 } else {
   try {
     if (!sideService.appInfo) sideService.appInfo = {}
-    if (!sideService.appInfo.app) sideService.appInfo.app = { appId: 1141277, appName: 'LifeOS' }
+    if (!sideService.appInfo.app) sideService.appInfo.app = { appId: 20010, appName: 'LifeOS' }
     if (!sideService.launchReasons) sideService.launchReasons = {}
   } catch (e) {}
 }

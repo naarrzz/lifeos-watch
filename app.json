@@ -1,7 +1,7 @@
 {
   "configVersion": "v3",
   "app": {
-    "appId": 1141277,
+    "appId": 20010,
     "appName": "LifeOS",
     "appType": "app",
     "version": { "code": 2, "name": "0.1.1" },
