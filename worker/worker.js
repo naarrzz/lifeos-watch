@@ -9,16 +9,17 @@
 // Watch (Bearer <watch token>):
 //   GET  /tl                                        → { cats, current }
 //   POST /tl/tap       { cat }                      → { current }         tap a tile: switch to it, or stop it if it's the running one
+//   POST /tl/sub       { sub }                      → { current }         set the running tile's Specifically label (same label or null clears it)
 //   GET  /pera                                      → { cats, accs, lastAcc }   names only, never balances
 //   POST /pera/add     { amt, cat, acc }            → { ok, id }
 // Claude (Time Log MCP server, see mcp.js):
 //   POST /mcp/claim    { code }                     → { key }             same 6-digit code as the watch
 //   POST /mcp/<key>                                 MCP Streamable HTTP (connector URL)
 import { firestore, verifyIdToken } from "./google.js";
-import { parseCurrent, currentBody, keysFor, tap } from "./tl.js";
+import { parseCurrent, currentBody, keysFor, tap, subsOf, pickSub } from "./tl.js";
 import { mcpClaim, mcpFetch } from "./mcp.js";
 
-const WATCH_ROUTES = ["/tl", "/tl/tap", "/pera", "/pera/add"];
+const WATCH_ROUTES = ["/tl", "/tl/tap", "/tl/sub", "/pera", "/pera/add"];
 const CODE_TTL = 10 * 60000, VERSION = "watch-0.1.0";
 const LIQUID = ["cash", "wallet", "savings"];
 // Pera's built-in expense categories (pera/parse.js), for an account that never changed them.
@@ -63,15 +64,29 @@ export async function watchUid(env, token, now = Date.now()) {
 }
 
 // ---------- Time Log ----------
+const curOut = c => c && Object.assign({ cat: c.cat, start: c.start }, c.sub ? { sub: c.sub } : {});
 export async function tlGet(fs, uid) {
   const root = "users/" + uid;
   const got = await fs.getMany([root + "/state/categories", root + "/state/current"]);
   const catDoc = got[root + "/state/categories"];
-  const cats = ((catDoc && catDoc.data.list) || []).filter(c => !c.hidden).map(c => ({ id: c.id, name: c.name, c: c.c }));
+  const cats = ((catDoc && catDoc.data.list) || []).filter(c => !c.hidden).map(c => ({ id: c.id, name: c.name, c: c.c, subs: subsOf(c).slice(0, 12) }));
   const cur = parseCurrent(got[root + "/state/current"] && got[root + "/state/current"].data);
-  return { cats, current: cur && { cat: cur.cat, start: cur.start } };
+  return { cats, current: curOut(cur) };
 }
-export async function tlTap(fs, uid, cat, now = Date.now()) {
+export const tlTap = (fs, uid, cat, now = Date.now()) => tlChange(fs, uid, now, (days, current) => tap(days, current, cat, now));
+// Specifically for the running tile. Only labels that tile offers are taken.
+export async function tlSub(fs, uid, sub, now = Date.now()) {
+  const root = "users/" + uid;
+  const catDoc = await fs.get(root + "/state/categories");
+  const list = (catDoc && catDoc.data.list) || [];
+  return tlChange(fs, uid, now, (days, current) => {
+    if (!current) return { error: "not_running" };
+    if (sub && !subsOf(list.find(c => c.id === current.cat)).includes(sub)) return { error: "sub" };
+    return pickSub(days, current, sub, now);
+  });
+}
+// Read the running tile and the days it touches, let `fn` change them, write back. Retries on a clash.
+async function tlChange(fs, uid, now, fn) {
   const root = "users/" + uid;
   for (let attempt = 0; attempt < 3; attempt++) {
     const curDoc = await fs.get(root + "/state/current");
@@ -84,7 +99,8 @@ export async function tlTap(fs, uid, cat, now = Date.now()) {
       meta[k] = d ? d.updateTime : null;
       days[k] = { sessions: (d && d.data.sessions) || [], kasabay: (d && d.data.kasabay) || [] };
     });
-    const res = tap(days, current, cat, now);
+    const res = fn(days, current);
+    if (res.error) return res;
     const writes = [];
     res.touched.forEach(k => {
       const path = root + "/days/" + k;
@@ -94,7 +110,7 @@ export async function tlTap(fs, uid, cat, now = Date.now()) {
     writes.push({ path: root + "/state/current", data: currentBody(res.current), updateTime: curDoc ? curDoc.updateTime : undefined, mustNotExist: !curDoc });
     try {
       await fs.commit(writes);
-      return { current: res.current && { cat: res.current.cat, start: res.current.start } };
+      return { current: curOut(res.current) };
     } catch (e) {
       // Someone else changed a day or the running tile at the same time: read again and redo.
       if (e.code !== "FAILED_PRECONDITION" && e.code !== "ALREADY_EXISTS" && e.status !== 409) throw e;
@@ -167,6 +183,12 @@ export default {
       if (path === "/tl/tap" && req.method === "POST") {
         if (!/^[\w-]{1,40}$/.test(String(body.cat || ""))) return json({ error: "cat" }, 400);
         return json(await tlTap(fs, uid, body.cat));
+      }
+      if (path === "/tl/sub" && req.method === "POST") {
+        const sub = body.sub == null || body.sub === "" ? null : String(body.sub);
+        if (sub && sub.length > 40) return json({ error: "sub" }, 400);
+        const r = await tlSub(fs, uid, sub);
+        return json(r, r.error ? 400 : 200);
       }
       if (path === "/pera" && req.method === "GET") return json(await peraGet(fs, uid));
       if (path === "/pera/add" && req.method === "POST") { const r = await peraAdd(fs, uid, body); return json(r, r.error ? 400 : 200); }

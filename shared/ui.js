@@ -107,5 +107,7 @@ export function errorText(err) {
   if (err === 'no_side') return 'Phone app not responding.\nOpen Zepp on your phone,\nthen retry'
   if (err === 'no_reply') return 'Phone took too long.\nTry again'
   if (err === 'offline') return 'Your phone has\nno internet'
+  if (err === 'not_running') return 'Nothing running.\nStart a tile first'
+  if (err === 'sub') return "That label isn't\non this tile anymore"
   return 'Error: ' + err
 }

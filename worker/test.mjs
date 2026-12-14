@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { keyOf, midnight, tap, keysFor, MIN } from "./tl.js";
 import { toFields, fromFields, verifyIdToken } from "./google.js";
 import { mcpClaim, mcpFetch, addLog, getLogs } from "./mcp.js";
-import { pairStart, pairClaim, watchUid, sha, newToken, tlTap, tlGet, peraGet, peraAdd, PERA_EXP } from "./worker.js";
+import { pairStart, pairClaim, watchUid, sha, newToken, tlTap, tlGet, tlSub, peraGet, peraAdd, PERA_EXP } from "./worker.js";
 
 let pass = 0;
 const t = async (name, fn) => { try { await fn(); pass++; } catch (e) { console.error("FAIL " + name + "\n", e); process.exitCode = 1; } };
@@ -139,7 +139,7 @@ await t("new code replaces the old one", async () => {
 const U = "users/u1abcdefghij";
 await t("GET /tl hides removed tiles", async () => {
   const fs = fakeFs({ [U + "/state/categories"]: { list: [{ id: "gym", name: "Gym", c: "#C9A227" }, { id: "intern", name: "Internship", c: "#2F6FBF", hidden: true }] }, [U + "/state/current"]: { active: true, cat: "gym", start: 5, kas: [] } });
-  assert.deepEqual(await tlGet(fs, "u1abcdefghij"), { cats: [{ id: "gym", name: "Gym", c: "#C9A227" }], current: { cat: "gym", start: 5 } });
+  assert.deepEqual(await tlGet(fs, "u1abcdefghij"), { cats: [{ id: "gym", name: "Gym", c: "#C9A227", subs: ["Push", "Pull", "Legs", "Cardio"] }], current: { cat: "gym", start: 5 } });
 });
 await t("POST /tl/tap writes the day, history and running tile", async () => {
   const now = at("2026-12-13", "10:00");
@@ -152,6 +152,25 @@ await t("POST /tl/tap writes the day, history and running tile", async () => {
   assert.ok([...fs.store.keys()].some(p => p.startsWith(U + "/days/2026-12-13/history/watch-")));
   await tlTap(fs, "u1abcdefghij", "kain", now + 20 * MIN);
   assert.equal(fs.store.get(U + "/state/current").data.active, false);
+});
+await t("POST /tl/sub labels, relabels and clears the running tile", async () => {
+  const now = at("2026-12-13", "10:00");
+  const fs = fakeFs({ [U + "/state/categories"]: { list: [{ id: "tl", name: "Time Log", c: "#000", subs: ["Ligo", "Toothbrush"] }, { id: "gym", name: "Gym", c: "#C9A227" }] }, [U + "/state/current"]: { active: true, cat: "tl", start: now - H, kas: [] } });
+  let r = await tlSub(fs, "u1abcdefghij", "Ligo", now);
+  assert.deepEqual(r.current, { cat: "tl", start: now - H, sub: "Ligo" });
+  assert.equal(fs.store.has(U + "/days/2026-12-13"), false);
+  r = await tlSub(fs, "u1abcdefghij", "Toothbrush", now + 10 * MIN);
+  assert.deepEqual(r.current, { cat: "tl", start: now + 10 * MIN, sub: "Toothbrush" });
+  const day = fs.store.get(U + "/days/2026-12-13").data;
+  assert.equal(day.sessions.length, 1); assert.equal(day.sessions[0].sub, "Ligo"); assert.equal(day.sessions[0].end, now + 10 * MIN);
+  r = await tlSub(fs, "u1abcdefghij", "Toothbrush", now + 11 * MIN);
+  assert.deepEqual(r.current, { cat: "tl", start: now + 10 * MIN });
+  assert.equal(fs.store.get(U + "/state/current").data.sub, null);
+  assert.deepEqual(await tlSub(fs, "u1abcdefghij", "Nope", now + 12 * MIN), { error: "sub" });
+  await tlTap(fs, "u1abcdefghij", "gym", now + 13 * MIN);
+  assert.deepEqual((await tlSub(fs, "u1abcdefghij", "Legs", now + 14 * MIN)).current.sub, "Legs");
+  await tlTap(fs, "u1abcdefghij", "gym", now + 15 * MIN);
+  assert.deepEqual(await tlSub(fs, "u1abcdefghij", "Legs", now + 16 * MIN), { error: "not_running" });
 });
 await t("tap retries when the phone changed it at the same time", async () => {
   const now = at("2026-12-13", "10:00");

@@ -1,7 +1,7 @@
 // In-memory stand-in for the Worker so the watch UI can run without a live backend.
 const cats = [
   { id: 'work', name: 'Work', c: '#4f8cff' },
-  { id: 'gym', name: 'Gym', c: '#ff9f0a' },
+  { id: 'gym', name: 'Gym', c: '#ff9f0a', subs: ['Push', 'Pull', 'Legs', 'Cardio'] },
   { id: 'content', name: 'Content', c: '#bf5af2' },
   { id: 'coach', name: 'Coaching', c: '#34c759' },
   { id: 'chill', name: 'Chill', c: '#ff375f' },
@@ -17,6 +17,12 @@ export function mockApi(method, path, body) {
   if (key === 'GET /tl') return { cats, current }
   if (key === 'POST /tl/tap') {
     current = current && current.cat === body.cat ? null : { cat: body.cat, start: Date.now() }
+    return { current }
+  }
+  if (key === 'POST /tl/sub') {
+    if (!current) return { error: 'not_running', status: 400 }
+    if (!body.sub || current.sub === body.sub) delete current.sub
+    else current = { cat: current.cat, start: current.sub ? Date.now() : current.start, sub: body.sub }
     return { current }
   }
   if (key === 'GET /pera') {

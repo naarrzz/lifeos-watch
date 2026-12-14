@@ -81,3 +81,40 @@ export function tap(days, current, cat, now) {
   }
   return { current: { cat, start: now, kas: [] }, touched };
 }
+
+// Specifically labels, same as time-log/index.html (SUB_SUGGEST, subsOf, pickSub).
+const SUB_SUGGEST = {
+  "biyahe": ["Car", "Jeep", "Motor", "LRT", "MRT", "Tric", "Bus"],
+  "morning routine": ["Prep food", "Ligo", "Coffee"],
+  "kain": ["Breakfast", "Lunch", "Dinner", "Snack"],
+  "tulog/pahinga": ["Tulog", "Nap", "Pahinga"],
+  "gym": ["Push", "Pull", "Legs", "Cardio"],
+  "school": ["Class", "Assignment", "Thesis", "Exam"],
+  "review": ["Reading", "Practice test", "Notes"],
+  "internship": ["Tickets", "Meeting", "Deep work"],
+  "work": ["Tickets", "Meeting", "Deep work"],
+  "coaching": ["Check-ins", "Programming", "Calls"],
+  "content": ["Script", "Shoot", "Edit", "Post"],
+  "side projects": ["Coding", "Planning"],
+  "org": ["Meeting", "Event"],
+  "scroll": ["TikTok", "IG", "FB", "YouTube"],
+  "clients": ["Calls", "Project work", "Invoices"],
+  "negosyo": ["Orders", "Inventory", "Accounting"],
+  "family": ["Kids", "Bonding", "Errands"],
+  "chores": ["Linis", "Laba", "Luto"],
+  "hobby": ["Games", "Music", "Reading"],
+  "friends": ["Hangout", "Call"],
+  "faith": ["Church", "Prayer", "Bible study"]
+};
+export const subsOf = c => !c ? [] : Array.isArray(c.subs) ? c.subs : (SUB_SUGGEST[String(c.name || "").toLowerCase()] || []);
+// Labeling an unlabeled log covers the whole log. Changing to another label saves the old stretch and
+// starts a new one from now. The same label again (or null) clears it. Kasabay keep running through it.
+export function pickSub(days, current, sub, now) {
+  const touched = new Set(), c = Object.assign({}, current, { kas: current.kas || [] });
+  if (!sub || c.sub === sub) delete c.sub;
+  else if (c.sub && now - c.start >= MIN) {
+    addSession(days, c.cat, c.start, now, c.sub, touched);
+    c.start = now; c.sub = sub;
+  } else c.sub = sub;
+  return { current: c, touched };
+}

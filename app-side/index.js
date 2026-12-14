@@ -126,6 +126,9 @@ AppSideService(
         case 'tl.tap':
           job = this.api('POST', '/tl/tap', { cat: p.cat }).then((r) => (r.error ? r : { current: r.current || null }))
           break
+        case 'tl.sub':
+          job = this.api('POST', '/tl/sub', { sub: p.sub || null }).then((r) => (r.error ? r : { current: r.current || null }))
+          break
         case 'pera.get':
           // Only names and ids go to the watch. No balances, ever.
           job = this.api('GET', '/pera').then((r) =>
