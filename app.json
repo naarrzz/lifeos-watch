@@ -9,7 +9,7 @@
     "vender": "naarrzz",
     "description": "Quick Time Log and Pera logging from the watch"
   },
-  "permissions": ["data:os.internet", "data:os.device.info"],
+  "permissions": ["data:os.device.info"],
   "runtime": {
     "apiVersion": { "compatible": "3.0", "target": "4.2", "minVersion": "3.0" }
   },
