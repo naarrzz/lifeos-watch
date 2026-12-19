@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { keyOf, midnight, tap, keysFor, MIN } from "./tl.js";
 import { toFields, fromFields, verifyIdToken } from "./google.js";
 import { mcpClaim, mcpFetch, addLog, getLogs } from "./mcp.js";
-import { pairStart, pairClaim, watchUid, sha, newToken, tlTap, tlGet, tlSub, peraGet, peraAdd, PERA_EXP } from "./worker.js";
+import { pairStart, forgetAccount, pairClaim, watchUid, sha, newToken, tlTap, tlGet, tlSub, peraGet, peraAdd, PERA_EXP } from "./worker.js";
 
 let pass = 0;
 const t = async (name, fn) => { try { await fn(); pass++; } catch (e) { console.error("FAIL " + name + "\n", e); process.exitCode = 1; } };
@@ -15,6 +15,7 @@ const at = (date, hm) => Date.parse(date + "T" + hm + ":00+08:00");   // Philipp
 function fakeD1() {
   const codes = new Map(), tokens = new Map();
   const run = (sql, a) => {
+    if (sql === "DELETE FROM codes WHERE uid = ?") { for (const [k, v] of codes) if (v.uid === a[0]) codes.delete(k); return 0; }
     if (sql.startsWith("DELETE FROM codes WHERE uid")) { for (const [k, v] of codes) if (v.uid === a[0] || v.exp < a[1]) codes.delete(k); return 0; }
     if (sql.startsWith("DELETE FROM codes WHERE code")) return codes.delete(a[0]) ? 1 : 0;
     if (sql.startsWith("DELETE FROM codes WHERE exp")) { for (const [k, v] of codes) if (v.exp < a[0]) codes.delete(k); return 0; }
@@ -127,6 +128,14 @@ await t("code pairs once, expires, token stored hashed", async () => {
   const c2 = (await pairStart(env, { uid: "u1abcdefghij" }, now)).code;
   assert.equal(await pairClaim(env, c2, now + 11 * 60000), null, "expired");
   assert.equal(await pairClaim(env, "12ab56", now), null, "bad format");
+});
+await t("forgetAccount drops that account's tokens, codes and Claude keys only", async () => {
+  const env = { DB: fakeD1() }, me = { uid: "u1abcdefghij" }, you = { uid: "u2abcdefghij" };
+  const mine = await pairClaim(env, (await pairStart(env, me)).code), yours = await pairClaim(env, (await pairStart(env, you)).code); await pairStart(env, me);
+  const ran = []; const prep = env.DB.prepare; env.DB.prepare = sql => (ran.push(sql), prep(sql));
+  await forgetAccount(env, me.uid); env.DB.prepare = prep;
+  assert.ok(ran.some(q => q.includes("mcp_keys"))); assert.equal(env.DB.codes.size, 0);
+  assert.equal(await watchUid(env, mine.token), null); assert.equal(await watchUid(env, yours.token), you.uid);
 });
 await t("new code replaces the old one", async () => {
   const env = { DB: fakeD1() };
