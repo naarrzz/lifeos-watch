@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { keyOf, midnight, tap, keysFor, MIN } from "./tl.js";
 import { toFields, fromFields, verifyIdToken } from "./google.js";
 import { mcpClaim, mcpFetch, addLog, getLogs } from "./mcp.js";
-import { pairStart, forgetAccount, pairClaim, watchUid, sha, newToken, tlTap, tlGet, tlSub, peraGet, peraAdd, PERA_EXP } from "./worker.js";
+import { pairStart, forgetAccount, connections, pairClaim, watchUid, sha, newToken, tlTap, tlGet, tlSub, peraGet, peraAdd, PERA_EXP } from "./worker.js";
 
 let pass = 0;
 const t = async (name, fn) => { try { await fn(); pass++; } catch (e) { console.error("FAIL " + name + "\n", e); process.exitCode = 1; } };
@@ -136,6 +136,14 @@ await t("forgetAccount drops that account's tokens, codes and Claude keys only",
   await forgetAccount(env, me.uid); env.DB.prepare = prep;
   assert.ok(ran.some(q => q.includes("mcp_keys"))); assert.equal(env.DB.codes.size, 0);
   assert.equal(await watchUid(env, mine.token), null); assert.equal(await watchUid(env, yours.token), you.uid);
+});
+await t("connections: watch and Claude are told apart, per account", async () => {
+  const { DatabaseSync } = await import("node:sqlite"), sql = new DatabaseSync(":memory:"); sql.exec((await import("node:fs")).readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+  const env = { DB: { prepare: q => ({ bind: (...a) => ({ first: async () => sql.prepare(q).get(...a) || null, run: async () => sql.prepare(q).run(...a) }) }) } };
+  sql.exec("INSERT INTO tokens VALUES ('a','w',1,1),('b','both',1,1); INSERT INTO mcp_keys VALUES ('c','c',1,1),('d','both',1,1)");
+  const of = u => connections(env, u);
+  assert.deepEqual([await of("w"), await of("c"), await of("both"), await of("none")], [{ watch: true, claude: false }, { watch: false, claude: true }, { watch: true, claude: true }, { watch: false, claude: false }]);
+  await forgetAccount(env, "both"); assert.deepEqual([await of("both"), await of("w")], [{ watch: false, claude: false }, { watch: true, claude: false }]);
 });
 await t("new code replaces the old one", async () => {
   const env = { DB: fakeD1() };
