@@ -63,6 +63,16 @@ export async function watchUid(env, token, now = Date.now()) {
   return row.uid;
 }
 
+/** What this account has connected, for Pera's delete screen. */
+export async function connections(env, uid) {
+  const has = async table => !!(await env.DB.prepare(`SELECT uid FROM ${table} WHERE uid = ?`).bind(uid).first());
+  return { watch: await has("tokens"), claude: await has("mcp_keys") };
+}
+/** Settings › Delete my whole account: every watch token, pairing code and Claude key of this account stops working. */
+export async function forgetAccount(env, uid) {
+  for (const table of ["codes", "tokens", "mcp_keys"]) await env.DB.prepare(`DELETE FROM ${table} WHERE uid = ?`).bind(uid).run();
+}
+
 // ---------- Time Log ----------
 const curOut = c => c && Object.assign({ cat: c.cat, start: c.start }, c.sub ? { sub: c.sub } : {});
 export async function tlGet(fs, uid) {
@@ -154,10 +164,12 @@ export default {
     const body = req.method === "POST" && !isMcp ? await req.json().catch(() => ({})) : {};
     try {
       const fs = firestore(env.FIREBASE_SA);
-      if (path === "/pair/start" || path === "/pair/revoke") {
+      if (path === "/pair/start" || path === "/pair/revoke" || path === "/pair/forget" || path === "/pair/status") {
         const user = await verifyIdToken(bearer(req), fs.projectId);
         if (!user || !uidOk(user.uid)) return json({ error: "signin" }, 401);
         if (path === "/pair/start") return json(await pairStart(env, user));
+        if (path === "/pair/status") return json(await connections(env, user.uid));
+        if (path === "/pair/forget") { await forgetAccount(env, user.uid); return json({ ok: true }); }
         await env.DB.prepare("DELETE FROM tokens WHERE uid = ?").bind(user.uid).run();
         return json({ ok: true });
       }
