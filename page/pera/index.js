@@ -156,7 +156,7 @@ Page(
         const sel = a.id === this.state.acc
         button(g, {
           y: 244 + i * 80, h: 70, text: (sel ? '✓ ' : '') + short(a.name, 18), text_size: 26,
-          normal_color: sel ? 0x2c3e2f : C.card,
+          normal_color: sel ? C.forest : C.card,
           click_func: () => {
             this.state.acc = a.id
             this.showConfirm()
@@ -182,7 +182,7 @@ Page(
     showDone() {
       const g = this.g
       g.clear()
-      text(g, { y: 110, h: 80, text: '✓', text_size: 72, color: C.green })
+      text(g, { y: 110, h: 80, text: '✓', text_size: 72, color: C.lime })
       text(g, { y: 196, h: 44, text: 'Saved!', text_size: 32 })
       button(g, {
         y: 270, h: 72, text: 'Add another', click_func: () => {

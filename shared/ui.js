@@ -14,8 +14,11 @@ export const C = {
   dim: 0x9a9aa0,
   accent: 0x4f8cff,
   accentPress: 0x3a6fd6,
-  green: 0x34c759,
-  greenPress: 0x249a44,
+  // Punla brand: green, forest, lime
+  green: 0x1e7f4b,
+  greenPress: 0x155c36,
+  forest: 0x0d2b1f,
+  lime: 0xa9e57c,
   red: 0xff453a,
 }
 

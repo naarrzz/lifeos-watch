@@ -11,7 +11,7 @@ for (let y = 0; y < S; y++) {
     const d = Math.sqrt(dx * dx + dy * dy)
     const a = Math.max(0, Math.min(1, S / 2 - d))
     const ring = d > S * 0.17 && d < S * 0.23
-    const [r, g, b] = ring ? [255, 255, 255] : x + y < S ? [79, 140, 255] : [52, 199, 89]
+    const [r, g, b] = ring ? [255, 255, 255] : x + y < S ? [79, 140, 255] : [30, 127, 75]
     const o = y * (S * 4 + 1) + 1 + x * 4
     raw[o] = r; raw[o + 1] = g; raw[o + 2] = b; raw[o + 3] = Math.round(a * 255)
   }
