@@ -15,7 +15,7 @@ Page(
         click_func: () => push({ url: 'page/timelog/index' }),
       })
       button(g, {
-        y: 290, h: 120, text: 'Pera', text_size: 38,
+        y: 290, h: 120, text: 'Punla', text_size: 38,
         normal_color: C.green, press_color: C.greenPress,
         click_func: () => push({ url: 'page/pera/index' }),
       })

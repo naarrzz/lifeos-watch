@@ -4,7 +4,7 @@ Zepp OS mini app for the **Amazfit Bip 6** (API_LEVEL 4.2, 390×450 square).
 Quick logging from the wrist for two web apps:
 
 - **Time Log**: see the running tile + live timer, tap a tile to switch, tap the running one to stop.
-- **Pera**: number pad → category → account → Save. No balances are ever sent to or shown on the watch.
+- **Punla**: number pad → category → account → Save. No balances are ever sent to or shown on the watch.
 
 ## Status (December 2026)
 
@@ -23,7 +23,7 @@ The watch has no internet. The side service (`app-side/index.js`) relays request
 
 ## Pairing
 
-1. In Time Log or Pera: Settings → **Connect watch** → 6-digit code.
+1. In Time Log or Punla: Settings → **Connect watch** → 6-digit code.
 2. Zepp app → device → LifeOS → Settings → type the code.
 3. The side service calls `POST /pair/claim` and stores the token. "Disconnect" clears it.
    A 401 from the Worker (token revoked on the web) also clears it.
@@ -33,7 +33,7 @@ The watch has no internet. The side service (`app-side/index.js`) relays request
 | Path | What |
 | --- | --- |
 | `app.json` | Bip 6 target (deviceSource 9765120 / 9765121 / 10158337), minVersion 4.2 |
-| `page/home` | Two big buttons: Time Log, Pera |
+| `page/home` | Two big buttons: Time Log, Punla |
 | `page/timelog` | Running card + scrollable tile list |
 | `page/pera` | Amount → category → account → save |
 | `app-side/` | Side service (`index.js`), Worker base URL + mock switch (`config.js`), offline mock (`mock.js`) |

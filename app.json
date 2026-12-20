@@ -7,7 +7,7 @@
     "version": { "code": 3, "name": "0.1.2" },
     "icon": "icon.png",
     "vender": "naarrzz",
-    "description": "Quick Time Log and Pera logging from the watch"
+    "description": "Quick Time Log and Punla logging from the watch"
   },
   "permissions": ["data:os.device.info"],
   "runtime": {

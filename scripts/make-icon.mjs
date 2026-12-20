@@ -1,4 +1,4 @@
-// Writes assets/bip6/icon.png: a 248x248 circle, half blue (Time Log) / half green (Pera).
+// Writes assets/bip6/icon.png: a 248x248 circle, half blue (Time Log) / half green (Punla).
 import { writeFileSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
 

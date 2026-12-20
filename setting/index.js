@@ -32,7 +32,7 @@ AppSettingsPage({
       return Section({}, [
         View({ style: box }, [Text({ bold: true, paragraph: true }, ['Connected' + (name ? ' as ' + name : '') + ' ✓'])]),
         View({ style: { ...box, ...note } }, [
-          Text({ paragraph: true }, ['You can now log Time Log and Pera from the watch.']),
+          Text({ paragraph: true }, ['You can now log Time Log and Punla from the watch.']),
         ]),
         View({ style: box }, [
           Button({
@@ -54,7 +54,7 @@ AppSettingsPage({
       View({ style: box }, [Text({ bold: true, paragraph: true }, ['Connect your watch'])]),
       View({ style: { ...box, ...note } }, [
         Text({ paragraph: true }, [
-          'In Time Log or Pera, open Settings → Connect watch, then enter the 6-digit code here.',
+          'In Time Log or Punla, open Settings → Connect watch, then enter the 6-digit code here.',
         ]),
       ]),
       View({ style: box }, [
