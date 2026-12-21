@@ -212,6 +212,8 @@ await t("Pera: names only, defaults, add expense", async () => {
   const tx = fs.store.get(U + "/pera_tx/" + r.id).data;
   assert.deepEqual({ ...tx, id: 0 }, { id: 0, t: 1e12, kind: "exp", amt: 85.5, fee: 0, acc: "a1", cat: "Food & coffee", note: "", src: "watch", c: 1e12 });
   assert.equal(fs.store.get(U + "/pera/state").data.lastAcc, "a1");
+  const r2 = await peraAdd(fs, "u1abcdefghij", { amt: 20, acc: "a1", cat: "Food", note: "  kape sa 7-11 " }, 2e12);
+  assert.equal(fs.store.get(U + "/pera_tx/" + r2.id).data.note, "kape sa 7-11");
 });
 
 // ---------- ID token ----------

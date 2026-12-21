@@ -142,7 +142,7 @@ AppSideService(
           )
           break
         case 'pera.add':
-          job = this.api('POST', '/pera/add', { amt: Number(p.amt), cat: p.cat, acc: p.acc }).then((r) =>
+          job = this.api('POST', '/pera/add', { amt: Number(p.amt), cat: p.cat, acc: p.acc, note: p.note || '' }).then((r) =>
             r.error ? r : { ok: true, id: r.id },
           )
           break

@@ -1,14 +1,14 @@
 import { BasePage } from '@zeppos/zml/base-page'
-import { text_style } from '@zos/ui'
+import * as ui from '@zos/ui'
 import { back } from '@zos/router'
 import { setPageBrightTime, resetPageBrightTime } from '@zos/display'
 import { group, text, button, setText, errorText, C, W, PAD, fullScreen, short } from '../../shared/ui'
 import { rpc } from '../../shared/rpc'
 
-// Flow: amount (number pad) -> category -> account (default lastAcc) -> Save.
+// Flow: amount (number pad) -> category -> account (default lastAcc) + optional note -> Save.
 // Rule: never show account balances. The side service only sends account ids + names.
 
-const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '⌫']
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'Del']
 const KW = 106
 const KH = 64
 const KGAP = 8
@@ -17,7 +17,7 @@ const KY = 96
 
 Page(
   BasePage({
-    state: { amt: '', cat: null, acc: null, cats: [], accs: [], lastAcc: null, loaded: false, alive: true, saving: false },
+    state: { amt: '', cat: null, acc: null, note: '', cats: [], accs: [], lastAcc: null, loaded: false, alive: true, saving: false },
 
     onInit() {
       setPageBrightTime({ brightTime: 60000 })
@@ -76,7 +76,7 @@ Page(
 
     key(k) {
       let a = this.state.amt
-      if (k === '⌫') a = a.slice(0, -1)
+      if (k === 'Del') a = a.slice(0, -1)
       else if (k === '.') {
         if (a.indexOf('.') < 0) a = (a || '0') + '.'
       } else {
@@ -150,12 +150,18 @@ Page(
         normal_color: C.green, press_color: C.greenPress,
         click_func: () => this.save(),
       })
-      text(g, { y: 206, h: 30, text: 'Other account:', text_size: 20, color: C.dim })
+      const note = this.state.note
+      button(g, {
+        y: 202, h: 64, radius: 32, text: note ? '✎ ' + short(note, 20) : '+ Note (optional)', text_size: 24,
+        color: note ? C.text : C.dim,
+        click_func: () => this.editNote(),
+      })
+      text(g, { y: 280, h: 30, text: 'Other account:', text_size: 20, color: C.dim })
       const accs = this.state.accs
       accs.forEach((a, i) => {
         const sel = a.id === this.state.acc
         button(g, {
-          y: 244 + i * 80, h: 70, text: (sel ? '✓ ' : '') + short(a.name, 18), text_size: 26,
+          y: 318 + i * 80, h: 70, text: (sel ? '✓ ' : '') + short(a.name, 18), text_size: 26,
           normal_color: sel ? C.forest : C.card,
           click_func: () => {
             this.state.acc = a.id
@@ -163,14 +169,34 @@ Page(
           },
         })
       })
-      this.backRow(244 + accs.length * 80, () => this.showCategories())
+      this.backRow(318 + accs.length * 80, () => this.showCategories())
+    },
+
+    // System keyboard (API 4.0+). Voice first; falls back to the letter keyboard.
+    editNote() {
+      const done = (ele, res) => {
+        try { ui.deleteKeyboard() } catch (e) {}
+        if (!this.state.alive) return
+        this.state.note = String((res && res.data) || '').trim().slice(0, 200)
+        this.showConfirm()
+      }
+      const cancel = () => {
+        try { ui.deleteKeyboard() } catch (e) {}
+      }
+      const open = (type) => ui.createKeyboard({ inputType: type, text: this.state.note, onComplete: done, onCancel: cancel })
+      try {
+        open(ui.inputType.VOICE)
+      } catch (e) {
+        console.log('voice keyboard failed: ' + e)
+        try { open(ui.inputType.CHAR) } catch (e2) { console.log('keyboard failed: ' + e2) }
+      }
     },
 
     save() {
       if (this.state.saving || !this.state.acc) return
       this.state.saving = true
       setText(this.saveBtn, 'Saving…')
-      rpc(this, 'pera.add', { amt: this.amount(), cat: this.state.cat, acc: this.state.acc }).then((res) => {
+      rpc(this, 'pera.add', { amt: this.amount(), cat: this.state.cat, acc: this.state.acc, note: this.state.note }).then((res) => {
         this.state.saving = false
         if (!this.state.alive) return
         if (res.error) return this.showMessage(errorText(res.error), true, () => this.showConfirm())
@@ -188,6 +214,7 @@ Page(
         y: 270, h: 72, text: 'Add another', click_func: () => {
           this.state.amt = ''
           this.state.cat = null
+          this.state.note = ''
           this.showAmount()
         },
       })
@@ -202,7 +229,7 @@ Page(
     showMessage(msg, retry, onRetry) {
       const g = this.g
       g.clear()
-      text(g, { y: 130, h: 120, text: msg, text_size: 28, color: C.dim, text_style: text_style.WRAP })
+      text(g, { y: 130, h: 120, text: msg, text_size: 28, color: C.dim, text_style: ui.text_style.WRAP })
       if (retry) {
         button(g, {
           y: 280, x: 95, w: 200, h: 70, text: 'Retry',

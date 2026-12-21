@@ -11,7 +11,7 @@
 //   POST /tl/tap       { cat }                      → { current }         tap a tile: switch to it, or stop it if it's the running one
 //   POST /tl/sub       { sub }                      → { current }         set the running tile's Specifically label (same label or null clears it)
 //   GET  /pera                                      → { cats, accs, lastAcc }   names only, never balances
-//   POST /pera/add     { amt, cat, acc }            → { ok, id }
+//   POST /pera/add     { amt, cat, acc, note? }          → { ok, id }
 // Claude (Time Log MCP server, see mcp.js):
 //   POST /mcp/claim    { code }                     → { key }             same 6-digit code as the watch
 //   POST /mcp/<key>                                 MCP Streamable HTTP (connector URL)
@@ -148,8 +148,9 @@ export async function peraAdd(fs, uid, body, now = Date.now()) {
   const acc = await fs.get(root + "/pera_acc/" + String(body.acc || "").replace(/\//g, ""));
   if (!acc || acc.data.hidden) return { error: "account" };
   const cat = String(body.cat || "Other").slice(0, 60);
+  const note = String(body.note || "").trim().slice(0, 200);
   const id = now.toString(36) + Math.random().toString(36).slice(2, 8);
-  const writes = [{ path: root + "/pera_tx/" + id, data: { id, t: now, kind: "exp", amt, fee: 0, acc: acc.data.id, cat, note: "", src: "watch", c: now }, mustNotExist: true }];
+  const writes = [{ path: root + "/pera_tx/" + id, data: { id, t: now, kind: "exp", amt, fee: 0, acc: acc.data.id, cat, note, src: "watch", c: now }, mustNotExist: true }];
   if (LIQUID.includes(acc.data.type)) writes.push({ path: root + "/pera/state", data: { lastAcc: acc.data.id }, mask: ["lastAcc"] });
   await fs.commit(writes);
   return { ok: true, id };
