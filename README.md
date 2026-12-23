@@ -54,3 +54,7 @@ npx zeus preview    # QR install on a real watch (needs a Zepp developer login)
 ```
 
 Set `MOCK = true` in `app-side/config.js` to run against in-memory sample data instead of the Worker.
+
+## Tests
+
+`node worker/test.mjs` checks the Worker. GitHub runs it on every push and pull request (`.github/workflows/tests.yml`).
