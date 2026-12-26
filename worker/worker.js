@@ -6,6 +6,11 @@
 //   POST /pair/start   Bearer <Firebase ID token>   → { code, exp }      6 digits, 10 minutes, from Time Log or Pera Settings
 //   POST /pair/claim   { code }                     → { token, name }     the Zepp settings page trades the code for a watch token
 //   POST /pair/revoke  Bearer <Firebase ID token>   → { ok }              Disconnect watch: every watch token of that account stops working
+// iPhone app (one token per phone, so a shortcut or widget tap is saved without opening the app):
+//   POST /phone/token  Bearer <Firebase ID token>, { device }   → { token }    replaces that phone's older token
+//   POST /phone/revoke Bearer <Firebase ID token>, { device }   → { ok }       sign out
+//   POST /tl/queue     Bearer <phone token>, { taps: [{ kind, tile, sub?, kasabay?, at }] }   → { done: [at] }
+//                      The only thing a phone token can do: it reads nothing back.
 // Watch (Bearer <watch token>):
 //   GET  /tl                                        → { cats, current }
 //   POST /tl/tap       { cat }                      → { current }         tap a tile: switch to it, or stop it if it's the running one
@@ -16,7 +21,7 @@
 //   POST /mcp/claim    { code }                     → { key }             same 6-digit code as the watch
 //   POST /mcp/<key>                                 MCP Streamable HTTP (connector URL)
 import { firestore, verifyIdToken } from "./google.js";
-import { parseCurrent, currentBody, keysFor, tap, subsOf, pickSub } from "./tl.js";
+import { parseCurrent, currentBody, keysFor, keyOf, midnight, nextMidnight, tap, applyTaps, subsOf, pickSub, DAY } from "./tl.js";
 import { mcpClaim, mcpFetch } from "./mcp.js";
 
 const WATCH_ROUTES = ["/tl", "/tl/tap", "/tl/sub", "/pera", "/pera/add"];
@@ -63,14 +68,30 @@ export async function watchUid(env, token, now = Date.now()) {
   return row.uid;
 }
 
+// ---------- iPhone ----------
+export async function phoneToken(env, uid, device, now = Date.now()) {
+  const token = newToken();
+  await env.DB.prepare("DELETE FROM phone_tokens WHERE uid = ? AND device = ?").bind(uid, device).run();
+  await env.DB.prepare("INSERT INTO phone_tokens (hash, uid, device, created, last_used) VALUES (?, ?, ?, ?, ?)").bind(await sha(token), uid, device, now, now).run();
+  return { token };
+}
+export async function phoneUid(env, token, now = Date.now()) {
+  if (!token || token.length < 40) return null;
+  const h = await sha(token);
+  const row = await env.DB.prepare("SELECT uid FROM phone_tokens WHERE hash = ?").bind(h).first();
+  if (!row) return null;
+  await env.DB.prepare("UPDATE phone_tokens SET last_used = ? WHERE hash = ?").bind(now, h).run();
+  return row.uid;
+}
+
 /** What this account has connected, for Pera's delete screen. */
 export async function connections(env, uid) {
   const has = async table => !!(await env.DB.prepare(`SELECT uid FROM ${table} WHERE uid = ?`).bind(uid).first());
   return { watch: await has("tokens"), claude: await has("mcp_keys") };
 }
-/** Settings › Delete my whole account: every watch token, pairing code and Claude key of this account stops working. */
+/** Settings › Delete my whole account: every watch token, phone token, pairing code and Claude key of this account stops working. */
 export async function forgetAccount(env, uid) {
-  for (const table of ["codes", "tokens", "mcp_keys"]) await env.DB.prepare(`DELETE FROM ${table} WHERE uid = ?`).bind(uid).run();
+  for (const table of ["codes", "tokens", "mcp_keys", "phone_tokens"]) await env.DB.prepare(`DELETE FROM ${table} WHERE uid = ?`).bind(uid).run();
 }
 
 // ---------- Time Log ----------
@@ -95,13 +116,34 @@ export async function tlSub(fs, uid, sub, now = Date.now()) {
     return pickSub(days, current, sub, now);
   });
 }
-// Read the running tile and the days it touches, let `fn` change them, write back. Retries on a clash.
-async function tlChange(fs, uid, now, fn) {
+// Taps from the iPhone's widget and shortcuts. Every tap that comes back in `done` is dealt with (logged, or left out
+// as old news), so the phone can forget it. Anything else stays on the phone and goes in when the app opens.
+const TAP_MAX_AGE = 7 * DAY, ID = /^[\w-]{1,40}$/;
+export function cleanTaps(list, now) {
+  return (Array.isArray(list) ? list : []).slice(0, 50).filter(q => q && Number.isFinite(q.at) && q.at > now - TAP_MAX_AGE && q.at <= now + 2 * 60000
+    && (q.kind === "stop" || (q.kind === "start" && ID.test(String(q.tile || "")))))
+    .map(q => ({ id: q.at, at: Math.floor(Math.min(q.at, now)), kind: q.kind, tile: q.tile, sub: typeof q.sub === "string" && q.sub.length <= 40 ? q.sub : null,
+      kasabay: (Array.isArray(q.kasabay) ? q.kasabay : []).filter(k => ID.test(String(k))).slice(0, 12) }));
+}
+export async function tlQueue(fs, uid, list, now = Date.now()) {
+  const taps = cleanTaps(list, now);
+  if (!taps.length) return { done: [] };
+  const root = "users/" + uid;
+  const got = await fs.getMany([root + "/state/categories", root + "/state/schedules"]);
+  const listOf = p => { const d = got[root + p]; return d && Array.isArray(d.data.list) && d.data.list.length ? d.data.list : null; };
+  const since = [];
+  for (let d = midnight(Math.min(...taps.map(q => q.at))); d <= now; d = nextMidnight(d)) since.push(keyOf(d));
+  await tlChange(fs, uid, now, (days, current) => applyTaps(days, current, taps, listOf("/state/categories"), listOf("/state/schedules")), since, PHONE);
+  return { done: taps.map(q => q.id) };
+}
+const WATCH = { id: "watch", name: "Bip 6" }, PHONE = { id: "phone", name: "iPhone shortcut" };
+// Read the running tile and the days it touches (plus `also`), let `fn` change them, write back. Retries on a clash.
+async function tlChange(fs, uid, now, fn, also = [], from = WATCH) {
   const root = "users/" + uid;
   for (let attempt = 0; attempt < 3; attempt++) {
     const curDoc = await fs.get(root + "/state/current");
     const current = parseCurrent(curDoc && curDoc.data);
-    const keys = keysFor(current, now);
+    const keys = [...new Set(keysFor(current, now).concat(also))];
     const got = await fs.getMany(keys.map(k => root + "/days/" + k));
     const days = {}, meta = {};
     keys.forEach(k => {
@@ -111,11 +153,12 @@ async function tlChange(fs, uid, now, fn) {
     });
     const res = fn(days, current);
     if (res.error) return res;
+    if (res.same) return { current: curOut(res.current) };
     const writes = [];
     res.touched.forEach(k => {
       const path = root + "/days/" + k;
       writes.push({ path, data: { date: k, by: "main", sessions: days[k].sessions, kasabay: days[k].kasabay }, mask: ["date", "by", "sessions", "kasabay"], updateTime: meta[k] || undefined, mustNotExist: !meta[k] });
-      writes.push({ path: path + "/history/watch-" + now.toString(36), data: { at: now, device: "watch", deviceName: "Bip 6", app: VERSION, sessions: days[k].sessions, kasabay: days[k].kasabay } });
+      writes.push({ path: path + "/history/" + from.id + "-" + now.toString(36), data: { at: now, device: from.id, deviceName: from.name, app: VERSION, sessions: days[k].sessions, kasabay: days[k].kasabay } });
     });
     writes.push({ path: root + "/state/current", data: currentBody(res.current), updateTime: curDoc ? curDoc.updateTime : undefined, mustNotExist: !curDoc });
     try {
@@ -174,6 +217,18 @@ export default {
         await env.DB.prepare("DELETE FROM tokens WHERE uid = ?").bind(user.uid).run();
         return json({ ok: true });
       }
+      if (path === "/phone/token" || path === "/phone/revoke") {
+        const user = await verifyIdToken(bearer(req), fs.projectId);
+        if (!user || !uidOk(user.uid)) return json({ error: "signin" }, 401);
+        if (!/^[a-z0-9]{8,40}$/.test(String(body.device || ""))) return json({ error: "device" }, 400);
+        if (path === "/phone/token") return json(await phoneToken(env, user.uid, body.device));
+        await env.DB.prepare("DELETE FROM phone_tokens WHERE uid = ? AND device = ?").bind(user.uid, body.device).run();
+        return json({ ok: true });
+      }
+      if (path === "/tl/queue" && req.method === "POST") {
+        const uid = await phoneUid(env, bearer(req));
+        return uid ? json(await tlQueue(fs, uid, body.taps)) : json({ error: "token" }, 401);
+      }
       if (path === "/pair/claim") {
         const ip = req.headers.get("CF-Connecting-IP") || "?";
         if (env.LIMIT && !(await env.LIMIT.limit({ key: ip })).success) return json({ error: "slow down" }, 429);
@@ -211,10 +266,10 @@ export default {
       return json({ error: "server" }, 500);
     }
   },
-  // Daily: drop old codes and watch tokens unused for 180 days.
+  // Daily: drop old codes, and watch and phone tokens unused for 180 days.
   async scheduled(event, env) {
     const now = Date.now();
     await env.DB.prepare("DELETE FROM codes WHERE exp < ?").bind(now).run();
-    await env.DB.prepare("DELETE FROM tokens WHERE last_used < ?").bind(now - 180 * 864e5).run();
+    for (const table of ["tokens", "phone_tokens"]) await env.DB.prepare(`DELETE FROM ${table} WHERE last_used < ?`).bind(now - 180 * 864e5).run();
   }
 };
