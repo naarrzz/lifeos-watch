@@ -1,9 +1,9 @@
 // node test.mjs — no network, no Cloudflare: D1 and Firestore are faked in memory.
 import assert from "node:assert/strict";
-import { keyOf, midnight, tap, keysFor, MIN } from "./tl.js";
+import { keyOf, midnight, tap, keysFor, autoKas, MIN } from "./tl.js";
 import { toFields, fromFields, verifyIdToken } from "./google.js";
 import { mcpClaim, mcpFetch, addLog, getLogs } from "./mcp.js";
-import { pairStart, forgetAccount, connections, pairClaim, watchUid, sha, newToken, tlTap, tlGet, tlSub, peraGet, peraAdd, PERA_EXP } from "./worker.js";
+import { pairStart, forgetAccount, connections, pairClaim, watchUid, sha, newToken, tlTap, tlGet, tlSub, tlQueue, phoneToken, phoneUid, peraGet, peraAdd, PERA_EXP } from "./worker.js";
 
 let pass = 0;
 const t = async (name, fn) => { try { await fn(); pass++; } catch (e) { console.error("FAIL " + name + "\n", e); process.exitCode = 1; } };
@@ -30,7 +30,7 @@ function fakeD1() {
     if (sql.startsWith("SELECT uid FROM tokens")) return tokens.get(a[0]) || null;
     throw new Error("sql? " + sql);
   };
-  return { codes, tokens, prepare: sql => (sql = sql.replace("mcp_keys", "tokens"), { bind: (...a) => ({ run: async () => ({ meta: { changes: run(sql, a) } }), first: async () => first(sql, a) }) }) };
+  return { codes, tokens, prepare: sql => (sql = sql.replace(/mcp_keys|phone_tokens/, "tokens"), { bind: (...a) => ({ run: async () => ({ meta: { changes: run(sql, a) } }), first: async () => first(sql, a) }) }) };
 }
 function fakeFs(docs = {}) {
   let n = 0;
@@ -106,6 +106,16 @@ await t("under a minute is not saved", () => {
   const days = {};
   const r = tap(days, { cat: "gym", start: 1000, kas: [] }, "kain", 1000 + 30000);
   assert.equal(r.touched.size, 0);
+});
+
+await t("schedules start a Kasabay, overnight ones too", () => {
+  const ok = () => true, day = { cat: "intern", days: [1, 2, 3, 4, 5], start: "09:00", end: "18:00", until: "2026-12-18" }, night = { cat: "work", days: [5], start: "17:00", end: "01:00" };
+  assert.deepEqual(autoKas([day], "kain", at("2026-12-14", "10:00"), ok), [{ cat: "intern", start: at("2026-12-14", "10:00"), auto: true, stop: at("2026-12-14", "18:00") }]);
+  assert.deepEqual(autoKas([day], "intern", at("2026-12-14", "10:00"), ok), [], "not alongside itself");
+  assert.deepEqual(autoKas([day], "kain", at("2026-12-14", "18:00"), ok), []);
+  assert.deepEqual(autoKas([day], "kain", at("2026-12-21", "10:00"), ok), [], "after its last day");
+  assert.equal(autoKas([night], "kain", at("2026-12-19", "00:30"), ok)[0].stop, at("2026-12-19", "01:00"));
+  assert.deepEqual(autoKas([night], "kain", at("2026-12-18", "00:30"), ok), []);
 });
 
 // ---------- Firestore values ----------
@@ -197,6 +207,79 @@ await t("tap retries when the phone changed it at the same time", async () => {
   await tlTap(fs, "u1abcdefghij", "kain", now);
   const day = fs.store.get(U + "/days/2026-12-13").data;
   assert.deepEqual(day.sessions.map(s => s.cat), ["school"], "used the phone's newer running tile");
+});
+// ---------- iPhone shortcut and widget taps ----------
+const V = "u1abcdefghij", D = "2026-12-14";
+const start = (tile, hm, more) => ({ kind: "start", tile, kasabay: [], at: at(D, hm), ...more });
+const TILES = { [U + "/state/categories"]: { list: [{ id: "gym", name: "Gym" }, { id: "kain", name: "Kain" }, { id: "scroll", name: "Scroll" }, { id: "old", name: "Old", hidden: true }] } };
+const running = (cat, hm) => ({ [U + "/state/current"]: { active: true, cat, start: at(D, hm), kas: [] } });
+const cur = fs => fs.store.get(U + "/state/current").data;
+const logs = fs => (fs.store.get(U + "/days/" + D)?.data.sessions || []).slice().sort((a, b) => a.start - b.start).map(s => [s.cat, hhmm(s.start), hhmm(s.end)].concat(s.sub || []));
+await t("queue: a tap switches the tile at the time it was tapped", async () => {
+  const fs = fakeFs({ ...TILES, ...running("kain", "09:00") });
+  const q = start("gym", "10:00", { sub: "Push", kasabay: ["scroll", "old", "gym"], at: at(D, "10:00") + 0.4 });
+  assert.deepEqual(await tlQueue(fs, V, [q], at(D, "10:07")), { done: [q.at] }, "the same number comes back");
+  assert.deepEqual(cur(fs), { active: true, cat: "gym", start: at(D, "10:00"), kas: [{ cat: "scroll", start: at(D, "10:00") }], sub: "Push" });
+  assert.deepEqual(logs(fs), [["kain", "09:00", "10:00"]]);
+  assert.equal([...fs.store.keys()].filter(p => p.includes("/history/phone-")).length, 1);
+});
+await t("queue: sending it twice changes nothing, even after a stop somewhere else", async () => {
+  const fs = fakeFs({ ...TILES, ...running("kain", "09:00") }), q = start("gym", "10:00", { sub: "Push" });
+  await tlQueue(fs, V, [q], at(D, "10:00"));
+  const before = JSON.stringify([...fs.store]);
+  assert.deepEqual(await tlQueue(fs, V, [q], at(D, "10:01")), { done: [q.at] });
+  assert.equal(JSON.stringify([...fs.store]), before);
+  await tlTap(fs, V, "gym", at(D, "10:30"));   // stopped on the watch
+  await tlQueue(fs, V, [q], at(D, "10:40"));
+  assert.equal(cur(fs).active, false); assert.deepEqual(logs(fs), [["kain", "09:00", "10:00"], ["gym", "10:00", "10:30", "Push"]]);
+});
+await t("queue: an old tap never replaces what was started after it", async () => {
+  const fs = fakeFs({ ...TILES, ...running("kain", "10:30") }), q = start("gym", "10:00");
+  assert.deepEqual(await tlQueue(fs, V, [q], at(D, "11:00")), { done: [q.at] });
+  assert.equal(cur(fs).cat, "kain"); assert.deepEqual(logs(fs), []);
+});
+await t("queue: several taps, any order, start and stop, across midnight", async () => {
+  const fs = fakeFs({ ...TILES }), next = "2026-12-15";
+  const stop = { kind: "stop", kasabay: [], at: at(next, "00:20") };
+  await tlQueue(fs, V, [stop, start("kain", "23:30"), start("gym", "22:00")], at(next, "06:00"));
+  assert.equal(cur(fs).active, false);
+  assert.deepEqual(logs(fs), [["gym", "22:00", "23:30"], ["kain", "23:30", "00:00"]]);
+  assert.deepEqual(fs.store.get(U + "/days/" + next).data.sessions.map(s => [s.cat, hhmm(s.start), hhmm(s.end)]), [["kain", "00:00", "00:20"]]);
+});
+await t("queue: removed tile and unknown label are left out; the schedule's Kasabay starts", async () => {
+  const fs = fakeFs({ ...TILES, ...running("kain", "09:00"), [U + "/state/schedules"]: { list: [{ id: "s", cat: "scroll", days: [1], start: "09:00", end: "18:00" }] } });
+  await tlQueue(fs, V, [start("old", "09:30")], at(D, "09:30"));
+  assert.equal(cur(fs).cat, "kain");
+  await tlQueue(fs, V, [start("gym", "10:00", { sub: "Nope" })], at(D, "10:00"));
+  assert.equal(cur(fs).sub, null); assert.deepEqual(cur(fs).kas, [{ cat: "scroll", start: at(D, "10:00"), auto: true, stop: at(D, "18:00") }]);
+});
+await t("queue: bad and too old taps stay on the phone", async () => {
+  const fs = fakeFs({ ...TILES }), now = at(D, "10:00");
+  const bad = [null, 5, { kind: "start", tile: "a/b", at: now }, { kind: "x", at: now }, { kind: "start", tile: "gym", at: "now" }, { kind: "start", tile: "gym", at: now - 8 * 24 * H }, { kind: "start", tile: "gym", at: now + H }];
+  assert.deepEqual(await tlQueue(fs, V, bad, now), { done: [] }); assert.deepEqual(await tlQueue(fs, V, "x", now), { done: [] });
+  assert.equal(fs.store.size, 1);
+});
+await t("queue: retries when another device saved at the same time", async () => {
+  const fs = fakeFs({ ...TILES, ...running("kain", "09:00") }), commit = fs.commit.bind(fs); let first = true;
+  fs.commit = async w => { if (first) { first = false; fs.store.set(U + "/state/current", { data: { active: true, cat: "scroll", start: at(D, "09:50"), kas: [] }, updateTime: "mac" }); } return commit(w); };
+  await tlQueue(fs, V, [start("gym", "10:00")], at(D, "10:00"));
+  assert.deepEqual(logs(fs), [["scroll", "09:50", "10:00"]]); assert.equal(cur(fs).cat, "gym");
+});
+await t("phone token: one per phone, and it opens only the queue", async () => {
+  const { DatabaseSync } = await import("node:sqlite"), sql = new DatabaseSync(":memory:"); sql.exec((await import("node:fs")).readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+  const DB = { prepare: q => ({ bind: (...a) => ({ first: async () => sql.prepare(q).get(...a) || null, run: async () => sql.prepare(q).run(...a) }) }) };
+  const env = { DB, FIREBASE_SA: JSON.stringify({ project_id: "p", client_email: "x", private_key: "" }) };
+  const a = (await phoneToken(env, V, "phoneaaaa")).token, b = (await phoneToken(env, V, "phonebbbb")).token, a2 = (await phoneToken(env, V, "phoneaaaa")).token;
+  assert.deepEqual([await phoneUid(env, a), await phoneUid(env, b), await phoneUid(env, a2)], [null, V, V]);
+  assert.equal(sql.prepare("SELECT count(*) n FROM phone_tokens WHERE hash = ?").get(a2).n, 0, "only the hash is kept");
+  assert.deepEqual(await connections(env, V), { watch: false, claude: false }, "a phone is not a watch");
+  const worker = (await import("./worker.js")).default;
+  const hit = async (path, token, method = "POST") => (await worker.fetch(new Request("https://w" + path, { method, headers: { Authorization: "Bearer " + token }, body: method === "POST" ? '{"taps":[]}' : undefined }), env)).status;
+  assert.equal(await hit("/tl/queue", a2), 200); assert.equal(await hit("/tl/queue", a), 401);
+  assert.deepEqual([await hit("/tl", a2, "GET"), await hit("/tl/tap", a2), await hit("/pera", a2, "GET"), await hit("/pera/add", a2), await hit("/phone/token", a2)], [401, 401, 401, 401, 401]);
+  sql.exec(`INSERT INTO tokens VALUES ('${await sha("w".repeat(43))}', '${V}', 1, 1)`);
+  assert.equal(await hit("/tl/queue", "w".repeat(43)), 401, "a watch token doesn't open the queue");
+  await forgetAccount(env, V); assert.equal(await phoneUid(env, b), null);
 });
 await t("Pera: names only, defaults, add expense", async () => {
   const fs = fakeFs({

@@ -28,6 +28,13 @@ The watch has no internet. The side service (`app-side/index.js`) relays request
 3. The side service calls `POST /pair/claim` and stores the token. "Disconnect" clears it.
    A 401 from the Worker (token revoked on the web) also clears it.
 
+## iPhone shortcuts and widget
+
+The Time Log iPhone app uses the same Worker to save a tile tap without opening. The signed-in web page gets it a phone
+token (`POST /phone/token`), kept apart from watch tokens: it only works on `POST /tl/queue`, reads nothing back, and
+goes away on sign out. Each tap carries the time it was made; one from before the last log started is left out, so
+sending a tap twice changes nothing.
+
 ## Layout
 
 | Path | What |
